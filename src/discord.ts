@@ -7,6 +7,7 @@ export interface Env {
   DISCORD_APPLICATION_ID: string;
   DISCORD_PUBLIC_KEY: string;
   OWNER_ID?: string;
+  VERSION?: { id: string };
   KLIPY_API_KEY?: string;
   SELF: { run(message: PrefixMessage): Promise<void> };
 }
@@ -136,7 +137,7 @@ export const embeds = (r: Result) => [
 export const V2 = 1 << 15;
 /** A message turned into V2 by an edit has to drop its old text and embeds explicitly. */
 export const forEdit = <T>(payload: T): T =>
-  (payload as { flags?: number }).flags! & V2 ? { ...payload, content: null, embeds: null } : payload;
+  (payload as { flags?: number }).flags! & V2 ? { ...payload, content: null, embeds: [] } : payload;
 
 export const textBlock = (content: string) => ({ type: 10, content: content.slice(0, 3900) });
 const divider = () => ({ type: 14, divider: true, spacing: 1 });

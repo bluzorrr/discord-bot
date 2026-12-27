@@ -59,6 +59,6 @@ export default {
   },
 
   async scheduled(_event: ScheduledController, env: Env): Promise<void> {
-    await gateway(env).ensure();
+    await gateway(env).ensure(false, env.VERSION?.id);
   },
 };

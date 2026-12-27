@@ -31,7 +31,9 @@ export class Gateway extends DurableObject<Env> {
   }
 
   // Called by the cron trigger and /register.
-  async ensure(retryContent = false): Promise<void> {
+  async ensure(retryContent = false, version?: string): Promise<void> {
+    // Holding the Discord connection can keep this object on old code after a deploy, so restart it.
+    if (version && this.env.VERSION && version !== this.env.VERSION.id) this.ctx.abort("new version deployed");
     if (retryContent && (await this.ctx.storage.get("noContent"))) {
       await this.ctx.storage.delete(["noContent", "session", "seq", "resumeUrl", "retryAt"]);
       this.seq = null;

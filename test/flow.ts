@@ -158,6 +158,7 @@ const board = sentOut.at(-1);
 assert.match(read(board.payload), /### Test Server/);
 assert.equal(board.payload.flags, 32768);
 assert.equal(board.payload.content, null);
+assert.deepEqual(board.payload.embeds, []);
 assert.equal(board.payload.components.at(-1).components.length, 2);
 writeFileSync("/tmp/leaderboard.png", board.file);
 // b! commands

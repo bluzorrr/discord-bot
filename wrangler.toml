@@ -16,6 +16,10 @@ class_name = "Gateway"
 tag = "v1"
 new_sqlite_classes = ["Gateway"]
 
+# Lets the cron job notice a new deploy.
+[version_metadata]
+binding = "VERSION"
+
 # Restarts the connection if it is ever down.
 [triggers]
 crons = ["* * * * *"]
