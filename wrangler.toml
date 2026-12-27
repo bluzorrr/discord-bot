@@ -19,3 +19,15 @@ new_sqlite_classes = ["Gateway"]
 # Restarts the connection if it is ever down.
 [triggers]
 crons = ["* * * * *"]
+
+# Fonts for the level-up and leaderboard images.
+[[rules]]
+type = "Data"
+globs = ["**/*.ttf"]
+fallthrough = true
+
+# Lets the Durable Object run b! commands in the Worker, each with fresh request limits.
+[[services]]
+binding = "SELF"
+service = "discord-bot"
+entrypoint = "Prefix"

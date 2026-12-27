@@ -1,4 +1,5 @@
-import { type Env, type Interaction, api, defer, reply, publicReply, has, ok, no, optionMap, PERM, DANGEROUS } from "./discord.ts";
+import { levelFor } from "./xp.ts";
+import { type Env, type Interaction, api, defer, reply, publicReply, has, ok, no, pager, avatarUrl, type Result, type User, optionMap, PERM, DANGEROUS } from "./discord.ts";
 
 export const gateway = (env: Env) => env.GATEWAY.get(env.GATEWAY.idFromName("main"));
 
@@ -12,10 +13,7 @@ export async function levelingCommand(env: Env, ctx: ExecutionContext, i: Intera
     const r = await bot.rank(guild, user);
     return publicReply(r.xp ? `<@${user}> is level ${r.level}, rank #${r.place}. ${r.into}/${r.need} XP to the next level (${r.xp} total).` : `<@${user}> has no XP yet.`);
   }
-  if (name === "leaderboard") {
-    const top = await bot.leaderboard(guild);
-    return publicReply(top.length ? top.map((r, n) => `${n + 1}. <@${r.user_id}>: ${r.xp} XP`).join("\n") : "Nobody has XP yet.");
-  }
+  if (name === "leaderboard") return defer(env, ctx, i, () => leaderboardPage(env, guild, 0), { visible: true });
 
   if (!has(env, i, PERM.MANAGE_GUILD)) return reply("You need the Manage Server permission.");
   const sub = i.data!.options![0];
@@ -49,4 +47,32 @@ export async function levelingCommand(env: Env, ctx: ExecutionContext, i: Intera
         return ok(`Members reaching level ${o.level} will get <@&${o.role}>. Keep my role above it.`);
       });
   }
+}
+
+export async function leaderboardPage(env: Env, guild: string, page: number): Promise<Result> {
+  const bot = gateway(env);
+  const at = Math.max(page, 0);
+  const { rows, total } = await bot.leaderboard(guild, at * 5);
+  if (!rows.length) return { kind: "plain", text: "Nobody has XP yet." };
+  const entries = await Promise.all(rows.map(async (row, n) => {
+    // Someone whose account can't be read still keeps their place.
+    const u = await api<User>(env, "GET", `/users/${row.user_id}`).catch(() => ({ id: row.user_id, username: "unknown", avatar: null }));
+    const { level, into, need } = levelFor(row.xp);
+    return { place: at * 5 + n + 1, name: u.username, avatar: avatarUrl(u), level, progress: into / need };
+  }));
+  const server = await api<{ name: string }>(env, "GET", `/guilds/${guild}`);
+  const pages = Math.ceil(total / 5);
+  return {
+    kind: "plain",
+    title: server.name,
+    text: "",
+    footer: `Overall XP • Page ${at + 1}/${pages}`,
+    file: { name: "leaderboard.png", data: await bot.drawLeaderboard(entries) },
+    components: pager(at, pages, (p) => `lb:${p}`),
+  };
+}
+
+export function leaderboardButton(env: Env, ctx: ExecutionContext, i: Interaction): Response {
+  const page = Number(i.data!.custom_id!.split(":")[1]);
+  return defer(env, ctx, i, () => leaderboardPage(env, i.guild_id!, page), { button: true });
 }

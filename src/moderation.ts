@@ -1,4 +1,4 @@
-import { type Env, type Interaction, api, defer, reply, has, isOwner, ok, no, note, embeds, type Result, optionMap, PERM } from "./discord.ts";
+import { type Env, type Interaction, api, defer, reply, has, isOwner, ok, no, note, embeds, type Result, type User, avatarUrl, pager, optionMap, PERM } from "./discord.ts";
 
 interface Role { id: string; position: number }
 
@@ -6,7 +6,7 @@ const PERMISSIONS: Record<string, bigint> = {
   ban: PERM.BAN, unban: PERM.BAN, kick: PERM.KICK,
   timeout: PERM.MODERATE, untimeout: PERM.MODERATE, warn: PERM.MODERATE, warnings: PERM.MODERATE, clearwarnings: PERM.MODERATE,
   purge: PERM.MANAGE_MESSAGES, slowmode: PERM.MANAGE_CHANNELS, lock: PERM.MANAGE_CHANNELS, unlock: PERM.MANAGE_CHANNELS,
-  modlog: PERM.MANAGE_GUILD,
+  modlog: PERM.MANAGE_GUILD, modstats: PERM.MODERATE,
   "revert-case": 0n, // checked against the case's own action
 };
 export const isModCommand = (name: string) => name in PERMISSIONS;
@@ -29,12 +29,12 @@ async function blocked(env: Env, i: Interaction, target: string): Promise<string
   return top(i.member!.roles) > top(roles) ? null : "Their highest role is equal to or above yours.";
 }
 
-async function log(env: Env, i: Interaction, result: Result): Promise<void> {
+async function log(env: Env, i: Interaction, result: Result, reason?: string): Promise<void> {
   const row = await env.DB.prepare("SELECT log_channel_id FROM mod_config WHERE guild_id = ?").bind(i.guild_id).first<{ log_channel_id: string }>();
   if (!row) return;
   // A broken log channel must not make a finished action look failed.
   await api(env, "POST", `/channels/${row.log_channel_id}/messages`, {
-    embeds: embeds({ kind: result.kind, text: `${result.text}\nBy <@${i.member!.user.id}>` }), allowed_mentions: { parse: [] },
+    embeds: embeds({ kind: result.kind, text: `${result.text}${reason ? `\n**Reason:** ${reason}` : ""}\nBy <@${i.member!.user.id}>` }), allowed_mentions: { parse: [] },
   }).catch((err) => console.error(err));
 }
 
@@ -120,6 +120,52 @@ async function revert(env: Env, i: Interaction, id: number): Promise<Result> {
   return ok(`Case #${id} (${found.action}) reverted and deleted. ${outcome}`);
 }
 
+const PAGE = 5;
+
+export async function warningsPage(env: Env, guild: string, user: string, page: number): Promise<Result> {
+  const count = (await env.DB.prepare("SELECT COUNT(*) AS n FROM cases WHERE guild_id = ? AND user_id = ? AND action = 'warn'").bind(guild, user).first<{ n: number }>())!.n;
+  const pages = Math.max(1, Math.ceil(count / PAGE));
+  const at = Math.min(Math.max(page, 0), pages - 1);
+  const { results } = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND user_id = ? AND action = 'warn' ORDER BY id DESC LIMIT ? OFFSET ?")
+    .bind(guild, user, PAGE, at * PAGE).all<Case>();
+  const info = await api<User>(env, "GET", `/users/${user}`);
+  const list = results.map((w, n) =>
+    `**${at * PAGE + n + 1}.** WARN (Case: ${w.id})\n> **Reason:** ${w.reason.slice(0, 300).replaceAll("\n", " ")}\n> **Moderator:** <@${w.mod_id}>\n> **Date:** <t:${w.created_at}:F>`);
+  return {
+    kind: "plain",
+    title: `Warnings: ${info.username}`,
+    text: list.join("\n\n") || "No warnings.",
+    footer: `Page ${at + 1}/${pages}`,
+    recent: at === 0 ? await recent(env, guild, user) : undefined,
+    components: pager(at, pages, (p) => `warns:${user}:${p}`),
+  };
+}
+
+export function warningsButton(env: Env, ctx: ExecutionContext, i: Interaction): Response {
+  if (!has(env, i, PERM.MODERATE)) return reply("You don't have permission to use that.");
+  const [, user, page] = i.data!.custom_id!.split(":");
+  return defer(env, ctx, i, () => warningsPage(env, i.guild_id!, user, Number(page)), { button: true });
+}
+
+async function modStats(env: Env, guild: string, moderator: string): Promise<Result> {
+  const rows: [string, string[]][] = [["Mutes", ["timeout"]], ["Bans", ["ban"]], ["Kicks", ["kick"]], ["Warns", ["warn"]], ["Total", ["timeout", "ban", "kick", "warn"]]];
+  const periods: [string, number][] = [["last 7 days", now() - 7 * 86400], ["last 30 days", now() - 30 * 86400], ["all time", 0]];
+  const { results } = await env.DB.prepare("SELECT action, created_at FROM cases WHERE guild_id = ? AND mod_id = ?").bind(guild, moderator).all<Case>();
+  const info = await api<User>(env, "GET", `/users/${moderator}`);
+  return {
+    kind: "plain",
+    text: "**Moderation Statistics**",
+    author: { name: info.username, icon_url: avatarUrl(info) },
+    fields: rows.flatMap(([label, actions]) => periods.map(([period, since]) => ({
+      name: `${label} (${period}):`,
+      value: String(results.filter((c) => actions.includes(c.action) && c.created_at >= since).length),
+      inline: true,
+    }))),
+    footer: `ID: ${moderator}`,
+    timestamp: new Date().toISOString(),
+  };
+}
+
 export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interaction): Response {
   const name = i.data!.name;
   if (PERMISSIONS[name] !== 0n && !has(env, i, PERMISSIONS[name])) return reply("You don't have permission to use that.");
@@ -129,15 +175,19 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
   const user: string = o.user ?? o.user_id;
   const reason: string = o.reason ?? "No reason given";
 
+  const username = i.data!.resolved?.users?.[user]?.username;
+  const who = username ? username.replace(/([_*~`|\\])/g, "\\$1") : `<@${user}>`;
+  const did = (what: string) => `***Successfully ${what}${what.endsWith(".") ? "" : "."}***`;
+
   return defer(env, ctx, i, async () => {
-    const finish = async (result: Result) => {
-      await log(env, i, result);
+    const finish = async (result: Result, why?: string) => {
+      await log(env, i, result, why);
       return result;
     };
     /** Saves the case and reports it together with the user's recent history. */
     const record = async (text: string, data?: unknown) => {
       const id = await addCase(env, i, user, name, reason, data);
-      const result = await finish(ok(`${text}\nCase #${id}`));
+      const result = await finish(ok(`${text} (Case: ${id}).`), o.user || o.user_id ? reason : undefined);
       return { ...result, recent: await recent(env, guild, user, id) };
     };
     if (["ban", "kick", "timeout", "untimeout", "warn", "clearwarnings"].includes(name)) {
@@ -148,45 +198,42 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
     switch (name) {
       case "ban":
         await api(env, "PUT", `/guilds/${guild}/bans/${user}`, { delete_message_seconds: (o.delete_days ?? 0) * 86400 }, reason);
-        return record(`Banned <@${user}>: ${reason}`);
+        return record(did(`banned ${who}`));
       case "unban":
         await api(env, "DELETE", `/guilds/${guild}/bans/${user}`, undefined, reason);
-        return record(`Unbanned <@${user}>.`);
+        return record(did(`unbanned ${who}`));
       case "kick":
         await api(env, "DELETE", `/guilds/${guild}/members/${user}`, undefined, reason);
-        return record(`Kicked <@${user}>: ${reason}`);
+        return record(did(`kicked ${who}`));
       case "timeout": {
         const previous = await timeoutOf(env, guild, user);
         await api(env, "PATCH", `/guilds/${guild}/members/${user}`, { communication_disabled_until: new Date(Date.now() + o.minutes * 60_000).toISOString() }, reason);
-        return record(`Timed out <@${user}> for ${o.minutes} minutes: ${reason}`, { previous });
+        return record(did(`timed out ${who} for ${o.minutes} minutes`), { previous });
       }
       case "untimeout": {
         const previous = await timeoutOf(env, guild, user);
         if (!previous) return { ...no(`<@${user}> isn't timed out.`), recent: await recent(env, guild, user) };
         await api(env, "PATCH", `/guilds/${guild}/members/${user}`, { communication_disabled_until: null }, reason);
-        return record(`Removed the timeout from <@${user}>.`, { previous });
+        return record(did(`removed the timeout from ${who}`), { previous });
       }
       case "warn":
-        return record(`Warned <@${user}>: ${reason}`);
-      case "warnings": {
-        const { results } = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND user_id = ? AND action = 'warn' ORDER BY id DESC LIMIT 10")
-          .bind(guild, user).all<Case>();
-        const history = await recent(env, guild, user);
-        if (!results.length) return note(`<@${user}> has no warnings.`, history);
-        return note(results.map((w) => `**Case #${w.id}** <t:${w.created_at}:d> by <@${w.mod_id}>: ${w.reason.slice(0, 150)}`).join("\n"), history);
-      }
+        return record(did(`warned ${who}`));
+      case "warnings":
+        return warningsPage(env, guild, user, 0);
+      case "modstats":
+        return modStats(env, guild, user);
       case "clearwarnings": {
         const { results } = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND user_id = ? AND action = 'warn'").bind(guild, user).all<Case>();
         if (!results.length) return note(`<@${user}> has no warnings.`);
         await env.DB.prepare("DELETE FROM cases WHERE guild_id = ? AND user_id = ? AND action = 'warn'").bind(guild, user).run();
-        return record(`Cleared ${results.length} warnings of <@${user}>.`, results);
+        return record(did(`cleared ${results.length} warnings of ${who}`), results);
       }
       case "revert-case": {
         const result = await revert(env, i, o.case_id);
         return result.kind === "success" ? finish(result) : result;
       }
       case "purge": {
-        const messages = await api<{ id: string }[]>(env, "GET", `/channels/${channel}/messages?limit=${o.amount}`);
+        const messages = await api<{ id: string }[]>(env, "GET", `/channels/${channel}/messages?limit=${o.amount}${i.prefix ? `&before=${i.prefix.messageId}` : ""}`);
         // Discord only bulk-deletes messages younger than 14 days; the ID holds the creation time.
         const cutoff = Date.now() - 14 * 86400_000 + 60_000;
         const ids = messages.map((m) => m.id).filter((id) => Number(BigInt(id) >> 22n) + 1420070400000 > cutoff);
@@ -205,6 +252,10 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
         let deny = BigInt(old?.deny ?? "0");
         allow &= ~PERM.SEND;
         deny = name === "lock" ? deny | PERM.SEND : deny & ~PERM.SEND;
+        // Keep the bot able to answer in a channel it locks.
+        if (name === "lock") {
+          await api(env, "PUT", `/channels/${channel}/permissions/${env.DISCORD_APPLICATION_ID}`, { type: 1, allow: String(PERM.SEND) }, reason);
+        }
         await api(env, "PUT", `/channels/${channel}/permissions/${guild}`, { type: 0, allow: String(allow), deny: String(deny) }, reason);
         return finish(ok(`${name === "lock" ? "Locked" : "Unlocked"} <#${channel}>.`));
       }

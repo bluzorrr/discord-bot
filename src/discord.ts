@@ -7,7 +7,25 @@ export interface Env {
   DISCORD_APPLICATION_ID: string;
   DISCORD_PUBLIC_KEY: string;
   OWNER_ID?: string;
+  SELF: { run(message: PrefixMessage): Promise<void> };
 }
+
+/** A chat message that starts with b!, as it arrives from the Gateway. */
+export interface PrefixMessage {
+  id: string;
+  guild_id: string;
+  channel_id: string;
+  content: string;
+  author: { id: string };
+  member: { roles: string[] };
+  mentions: User[];
+}
+
+export interface User { id: string; username: string; avatar: string | null }
+export const avatarUrl = (u: User) =>
+  u.avatar
+    ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=128`
+    : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(u.id) >> 22n) % 6n)}.png`;
 
 export interface Option { name: string; value?: any; options?: Option[] }
 export interface Interaction {
@@ -15,8 +33,10 @@ export interface Interaction {
   token: string;
   guild_id?: string;
   channel_id?: string;
+  /** Set for b! commands, which are answered with ordinary channel messages. */
+  prefix?: { messageId: string };
   member?: { user: { id: string }; roles: string[]; permissions: string };
-  data?: { name: string; options?: Option[] };
+  data?: { name: string; custom_id?: string; options?: Option[]; resolved?: { users?: Record<string, User> } };
 }
 
 export const optionMap = (options: Option[] = []): Record<string, any> =>
@@ -26,9 +46,10 @@ const API = "https://discord.com/api/v10";
 
 export async function api<T = any>(env: Env, method: string, path: string, body?: unknown, reason?: string): Promise<T> {
   const headers: Record<string, string> = { Authorization: `Bot ${env.DISCORD_TOKEN}` };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const isForm = body instanceof FormData;
+  if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (reason) headers["X-Audit-Log-Reason"] = encodeURIComponent(reason).slice(0, 512);
-  const res = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(API + path, { method, headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body) });
   if (!res.ok) throw new Error(`Discord ${method} ${path}: ${res.status} ${await res.text()}`);
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
@@ -60,26 +81,69 @@ const STYLES = {
   plain: { emoji: "", color: 0x5865f2 },
 };
 export type Kind = keyof typeof STYLES;
-export interface Result { kind: Kind; text: string; recent?: string }
+export interface Result {
+  kind: Kind;
+  text: string;
+  recent?: string;
+  title?: string;
+  author?: { name: string; icon_url?: string };
+  fields?: { name: string; value: string; inline?: boolean }[];
+  footer?: string;
+  timestamp?: string;
+  file?: { name: string; data: Uint8Array };
+  components?: unknown[];
+}
 
 export const ok = (text: string, recent?: string): Result => ({ kind: "success", text, recent });
 export const no = (text: string): Result => ({ kind: "fail", text });
 export const note = (text: string, recent?: string): Result => ({ kind: "notice", text, recent });
 
 /** Every message the bot sends is built here. */
-export const embeds = ({ kind, text, recent }: Result) => [
-  { description: (STYLES[kind].emoji + text).slice(0, 4096), color: STYLES[kind].color },
-  ...(recent ? [{ description: `${STYLES.notice.emoji}**Actions on this user in the last 24 hours**\n${recent}`.slice(0, 1900), color: STYLES.notice.color }] : []),
+export const embeds = (r: Result) => [
+  {
+    ...(r.text && { description: (STYLES[r.kind].emoji + r.text).slice(0, 4096) }),
+    color: STYLES[r.kind].color,
+    ...(r.title && { title: r.title }),
+    ...(r.author && { author: r.author }),
+    ...(r.fields && { fields: r.fields }),
+    ...(r.footer && { footer: { text: r.footer } }),
+    ...(r.timestamp && { timestamp: r.timestamp }),
+    ...(r.file && { image: { url: `attachment://${r.file.name}` } }),
+  },
+  ...(r.recent ? [{ description: `${STYLES.notice.emoji}**Actions on this user in the last 24 hours**\n${r.recent}`.slice(0, 1900), color: STYLES.notice.color }] : []),
 ];
 
-const message = (result: Result, flags: number) => Response.json({ type: 4, data: { embeds: embeds(result), flags, allowed_mentions: { parse: [] } } });
+/** Sends or edits a message, uploading the image when there is one. */
+export function send(env: Env, method: string, path: string, r: Result): Promise<unknown> {
+  const payload = {
+    embeds: embeds(r),
+    components: r.components ?? [],
+    allowed_mentions: { parse: [] },
+    ...(r.file && { attachments: [{ id: 0, filename: r.file.name }] }),
+  };
+  if (!r.file) return api(env, method, path, payload);
+  const form = new FormData();
+  form.append("payload_json", JSON.stringify(payload));
+  form.append("files[0]", new Blob([new Uint8Array(r.file.data)], { type: "image/png" }), r.file.name);
+  return api(env, method, path, form);
+}
+
+const message = (result: Result, flags: number) =>
+  Response.json({ type: 4, data: { embeds: embeds(result), components: result.components ?? [], flags, allowed_mentions: { parse: [] } } });
 export const reply = (text: string, kind: Kind = "fail") => message({ kind, text }, 64); // only the caller sees it
 export const publicReply = (text: string, kind: Kind = "plain") => message({ kind, text }, 0);
+export const show = (result: Result) => message(result, 64);
 
 /** Show a loading embed now (Discord allows 3 seconds), then replace it with the result. */
-export function defer(env: Env, ctx: ExecutionContext, i: Interaction, work: () => Promise<Result>): Response {
-  // Discord must receive the loading message before it can be edited, hence the short wait.
-  const shown = new Promise((resolve) => setTimeout(resolve, 600));
+export function defer(
+  env: Env, ctx: ExecutionContext, i: Interaction, work: () => Promise<Result>,
+  { visible = false, button = false } = {},
+): Response {
+  // Discord must receive the first response before it can be edited, hence the short wait.
+  const shown = i.prefix
+    ? api<{ id: string }>(env, "POST", `/channels/${i.channel_id}/messages`, { embeds: embeds({ kind: "loading", text: "Working on it..." }) })
+        .then((m) => `/channels/${i.channel_id}/messages/${m.id}`)
+    : new Promise<string>((resolve) => setTimeout(() => resolve(`/webhooks/${env.DISCORD_APPLICATION_ID}/${i.token}/messages/@original`), 600));
   ctx.waitUntil((async () => {
     let result: Result;
     try {
@@ -90,11 +154,18 @@ export function defer(env: Env, ctx: ExecutionContext, i: Interaction, work: () 
         ? "Discord refused that. Give my role the permission, and move it above the member's roles."
         : "Something went wrong. Please try again.");
     }
-    await shown;
-    await api(env, "PATCH", `/webhooks/${env.DISCORD_APPLICATION_ID}/${i.token}/messages/@original`, { embeds: embeds(result), allowed_mentions: { parse: [] } });
+    await send(env, "PATCH", await shown, result);
   })());
-  return message({ kind: "loading", text: "Working on it..." }, 64);
+  if (button) return Response.json({ type: 6 }); // keep the current page until the new one is ready
+  return message({ kind: "loading", text: "Working on it..." }, visible ? 0 : 64);
 }
+
+/** Previous and next buttons; `id` receives the page to open. */
+export const pager = (page: number, pages: number, id: (page: number) => string) =>
+  pages < 2 ? [] : [{ type: 1, components: [
+    { type: 2, style: 1, emoji: { name: "◀️" }, custom_id: id(page - 1), disabled: page <= 0 },
+    { type: 2, style: 1, emoji: { name: "▶️" }, custom_id: id(page + 1), disabled: page >= pages - 1 },
+  ] }];
 
 const hex = (s: string) => new Uint8Array((s.match(/.{2}/g) ?? []).map((b) => parseInt(b, 16)));
 

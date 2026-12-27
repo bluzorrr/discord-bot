@@ -1,9 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
-import { type Env, api, embeds, ok } from "./discord.ts";
+import { type Env, type User, type PrefixMessage, api, send, avatarUrl } from "./discord.ts";
 import * as xp from "./xp.ts";
+import { levelUpCard, leaderboardCard, type Entry } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
-const INTENTS = 1 << 9; // guild messages: who wrote and where, not the text
+const MESSAGES = 1 << 9; // guild messages
+const CONTENT = 1 << 15; // their text, needed for b! commands; must be switched on in the Developer Portal
 const FATAL = [4004, 4010, 4011, 4012, 4013, 4014];
 const TICK = 30_000;
 
@@ -21,10 +23,17 @@ export class Gateway extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     xp.createTables(this.ctx.storage.sql);
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS commands (id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT, at INTEGER)");
   }
 
   // Called by the cron trigger and /register.
-  async ensure(): Promise<void> {
+  async ensure(retryContent = false): Promise<void> {
+    if (retryContent && (await this.ctx.storage.get("noContent"))) {
+      await this.ctx.storage.delete(["noContent", "session", "seq", "resumeUrl", "retryAt"]);
+      this.seq = null;
+      this.drop();
+      await this.ctx.storage.setAlarm(Date.now() + 1000);
+    }
     if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(Date.now() + 1000);
   }
 
@@ -33,7 +42,23 @@ export class Gateway extends DurableObject<Env> {
     const retryAt = (await this.ctx.storage.get<number>("retryAt")) ?? 0;
     if (!this.ws && Date.now() >= retryAt) await this.open().catch((err) => this.status("error", String(err)));
     if (this.seq !== null && this.seq !== (await this.ctx.storage.get("seq"))) await this.ctx.storage.put("seq", this.seq);
+    await this.runCommands();
     await this.flush();
+  }
+
+  private async intents(): Promise<number> {
+    return (await this.ctx.storage.get("noContent")) ? MESSAGES : MESSAGES | CONTENT;
+  }
+
+  private async runCommands(): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const queued = sql.exec("SELECT * FROM commands ORDER BY id LIMIT 5").toArray() as any[];
+    for (const c of queued) {
+      sql.exec("DELETE FROM commands WHERE id = ?", c.id);
+      if (Date.now() - c.at > 60_000) continue; // too old to be worth running
+      await this.env.SELF.run(JSON.parse(c.message) as PrefixMessage).catch((err) => console.error(err));
+    }
+    if (queued.length === 5) await this.ctx.storage.setAlarm(Date.now());
   }
 
   private async status(state: string, detail = ""): Promise<void> {
@@ -78,7 +103,12 @@ export class Gateway extends DurableObject<Env> {
   private async onClose(ws: WebSocket, code: number): Promise<void> {
     if (ws !== this.ws) return;
     this.drop();
-    if (FATAL.includes(code)) {
+    if (code === 4014 && !(await this.ctx.storage.get("noContent"))) {
+      // Message Content Intent is off: carry on without b! commands rather than losing XP too.
+      await this.ctx.storage.put("noContent", true);
+      await this.ctx.storage.delete(["session", "seq", "resumeUrl"]);
+      this.seq = null;
+    } else if (FATAL.includes(code)) {
       // Usually a bad token. Retrying quickly would get the token reset by Discord.
       await this.ctx.storage.put("retryAt", Date.now() + 3600_000);
       await this.ctx.storage.delete(["session", "seq", "resumeUrl"]);
@@ -102,8 +132,15 @@ export class Gateway extends DurableObject<Env> {
       }, d.heartbeat_interval);
       const session = await this.ctx.storage.get<string>("session");
       const seq = this.seq ?? (await this.ctx.storage.get<number>("seq"));
-      if (session && seq !== undefined && seq !== null) this.send(6, { token: this.env.DISCORD_TOKEN, session_id: session, seq });
-      else this.send(2, { token: this.env.DISCORD_TOKEN, intents: INTENTS, properties: { os: "linux", browser: "bot", device: "bot" } });
+      const intents = await this.intents();
+      // A resumed session keeps its old intents, so start over when they differ.
+      if (session && seq !== undefined && seq !== null && intents === (await this.ctx.storage.get("intents"))) {
+        this.send(6, { token: this.env.DISCORD_TOKEN, session_id: session, seq });
+      } else {
+        this.seq = null;
+        await this.ctx.storage.put("intents", intents);
+        this.send(2, { token: this.env.DISCORD_TOKEN, intents, properties: { os: "linux", browser: "bot", device: "bot" } });
+      }
     } else if (op === 11) {
       this.acked = true;
     } else if (op === 1) {
@@ -119,12 +156,21 @@ export class Gateway extends DurableObject<Env> {
       this.drop();
     } else if (t === "READY") {
       await this.ctx.storage.put({ session: d.session_id, resumeUrl: d.resume_gateway_url });
-      await this.status("connected", "ready");
+      await this.status("connected", (await this.ctx.storage.get("noContent")) ? "ready, message content intent is off" : "ready");
     } else if (t === "RESUMED") {
       await this.status("connected", "resumed");
     } else if (t === "MESSAGE_CREATE") {
       if (d.guild_id && !d.author.bot && !d.webhook_id && (d.type === 0 || d.type === 19)) {
-        xp.addMessage(this.ctx.storage.sql, d.guild_id, d.author.id, d.channel_id);
+        let work = xp.addMessage(this.ctx.storage.sql, d.guild_id, d.author.id, d.channel_id);
+        if (/^b!\S/i.test(d.content ?? "")) {
+          const message: PrefixMessage = {
+            id: d.id, guild_id: d.guild_id, channel_id: d.channel_id, content: d.content,
+            author: { id: d.author.id }, member: { roles: d.member?.roles ?? [] }, mentions: d.mentions ?? [],
+          };
+          this.ctx.storage.sql.exec("INSERT INTO commands (message, at) VALUES (?, ?)", JSON.stringify(message), Date.now());
+          work = true;
+        }
+        if (work) await this.ctx.storage.setAlarm(Date.now()); // handle it now, not at the next tick
       }
     }
   }
@@ -139,8 +185,12 @@ export class Gateway extends DurableObject<Env> {
         for (const r of xp.rewards(sql, p.guild_id).filter((r) => r.level <= p.level)) {
           await api(this.env, "PUT", `/guilds/${p.guild_id}/members/${p.user_id}/roles/${r.role_id}`).catch((err) => console.error(err));
         }
-        await api(this.env, "POST", `/channels/${p.channel_id}/messages`, {
-          embeds: embeds(ok(`<@${p.user_id}> reached level ${p.level}!`)), allowed_mentions: { parse: [] },
+        // The message still goes out if the picture can't be drawn.
+        const file = await api<User>(this.env, "GET", `/users/${p.user_id}`)
+          .then(async (u) => ({ name: "levelup.png", data: await levelUpCard(avatarUrl(u), p.level - 1, p.level) }))
+          .catch((err) => (console.error(err), undefined));
+        await send(this.env, "POST", `/channels/${p.channel_id}/messages`, {
+          kind: "plain", text: `<@${p.user_id}> has reached level **${p.level}**. GG!`, file,
         });
       } catch (err) {
         console.error(err);
@@ -150,7 +200,9 @@ export class Gateway extends DurableObject<Env> {
 
   // Used by the slash commands.
   rank(guild: string, user: string) { return xp.rank(this.ctx.storage.sql, guild, user); }
-  leaderboard(guild: string) { return xp.leaderboard(this.ctx.storage.sql, guild); }
+  leaderboard(guild: string, offset: number) { return xp.leaderboard(this.ctx.storage.sql, guild, offset); }
+  drawLeaderboard(entries: Entry[]) { return leaderboardCard(entries); }
+  async selfTest() { return (await levelUpCard("https://cdn.discordapp.com/embed/avatars/0.png", 1, 2)).length; }
   rewards(guild: string) { return xp.rewards(this.ctx.storage.sql, guild); }
   setXp(guild: string, user: string, amount: number) { xp.setXp(this.ctx.storage.sql, guild, user, amount); }
   configure(guild: string, change: { enabled?: boolean; channel?: string | null }) { xp.configure(this.ctx.storage.sql, guild, change); }

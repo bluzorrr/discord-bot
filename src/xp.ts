@@ -20,19 +20,21 @@ export function createTables(sql: Sql): void {
 const settings = (sql: Sql, guild: string): { enabled: number; channel_id: string | null } =>
   sql.exec("SELECT enabled, channel_id FROM settings WHERE guild_id = ?", guild).toArray()[0] ?? { enabled: 1, channel_id: null };
 
-/** Gives 15-25 XP at most once a minute per member, and queues a level-up if one happened. */
-export function addMessage(sql: Sql, guild: string, user: string, channel: string, now = Date.now(), random = Math.random()): void {
+/** Gives 15-25 XP at most once a minute per member. Returns true when it queued a level-up. */
+export function addMessage(sql: Sql, guild: string, user: string, channel: string, now = Date.now(), random = Math.random()): boolean {
   const cfg = settings(sql, guild);
-  if (!cfg.enabled) return;
+  if (!cfg.enabled) return false;
   const row = sql.exec("SELECT xp, last FROM xp WHERE guild_id = ? AND user_id = ?", guild, user).toArray()[0];
-  if (row && now - row.last < 60_000) return;
+  if (row && now - row.last < 60_000) return false;
   const before = row?.xp ?? 0;
   const after = before + 15 + Math.floor(random * 11);
   sql.exec("INSERT INTO xp VALUES (?, ?, ?, ?) ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = excluded.xp, last = excluded.last", guild, user, after, now);
   const level = levelFor(after).level;
-  if (level > levelFor(before).level) {
+  const levelled = level > levelFor(before).level;
+  if (levelled) {
     sql.exec("INSERT INTO pending (guild_id, user_id, level, channel_id) VALUES (?, ?, ?, ?)", guild, user, level, cfg.channel_id ?? channel);
   }
+  return levelled;
 }
 
 export function rank(sql: Sql, guild: string, user: string) {
@@ -41,8 +43,11 @@ export function rank(sql: Sql, guild: string, user: string) {
   return { xp, place, ...levelFor(xp) };
 }
 
-export const leaderboard = (sql: Sql, guild: string): { user_id: string; xp: number }[] =>
-  sql.exec("SELECT user_id, xp FROM xp WHERE guild_id = ? ORDER BY xp DESC LIMIT 10", guild).toArray();
+export function leaderboard(sql: Sql, guild: string, offset = 0, limit = 5): { rows: { user_id: string; xp: number }[]; total: number } {
+  const rows = sql.exec("SELECT user_id, xp FROM xp WHERE guild_id = ? ORDER BY xp DESC, user_id LIMIT ? OFFSET ?", guild, limit, offset).toArray();
+  const total: number = sql.exec("SELECT COUNT(*) AS n FROM xp WHERE guild_id = ?", guild).toArray()[0].n;
+  return { rows, total };
+}
 
 export function setXp(sql: Sql, guild: string, user: string, xp: number): void {
   sql.exec("INSERT INTO xp VALUES (?, ?, ?, 0) ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = excluded.xp", guild, user, xp);

@@ -1,9 +1,18 @@
-import { type Env, type Interaction, api, reply, verify } from "./discord.ts";
-import { moderationCommand, isModCommand } from "./moderation.ts";
-import { levelingCommand, gateway } from "./leveling.ts";
+import { WorkerEntrypoint } from "cloudflare:workers";
+import { type Env, type Interaction, type PrefixMessage, api, reply, verify } from "./discord.ts";
+import { moderationCommand, warningsButton, isModCommand } from "./moderation.ts";
+import { levelingCommand, leaderboardButton, gateway } from "./leveling.ts";
 import { commands } from "./commands.ts";
+import { runPrefix } from "./prefix.ts";
 
 export { Gateway } from "./gateway.ts";
+
+/** Reachable only through the SELF binding, never from the internet. */
+export class Prefix extends WorkerEntrypoint<Env> {
+  run(message: PrefixMessage): Promise<void> {
+    return runPrefix(this.env, message);
+  }
+}
 
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -12,12 +21,13 @@ export default {
     if (req.method === "GET" && url.pathname === "/register") {
       try {
         await api(env, "PUT", `/applications/${env.DISCORD_APPLICATION_ID}/commands`, commands);
-        await gateway(env).ensure();
-        return new Response("Commands registered.");
+        await gateway(env).ensure(true);
       } catch (err) {
         console.error(err);
         return new Response("Registration failed. Check the secrets and the Worker logs.", { status: 500 });
       }
+      const images = await gateway(env).selfTest().then(() => "working", (err) => (console.error(err), "NOT working"));
+      return new Response(`Commands registered. Image cards: ${images}.`);
     }
     if (req.method !== "POST") return new Response("Bot is running.");
 
@@ -25,13 +35,17 @@ export default {
     if (!(await verify(req, body, env.DISCORD_PUBLIC_KEY))) return new Response("Bad signature", { status: 401 });
     const i = JSON.parse(body) as Interaction;
     if (i.type === 1) return Response.json({ type: 1 });
-    if (i.type !== 2) return reply("That button belongs to an old version of the bot.");
     if (!i.guild_id || !i.member) return reply("Use this inside a server.");
+
+    if (i.type === 3) {
+      if (i.data!.custom_id?.startsWith("warns:")) return warningsButton(env, ctx, i);
+      if (i.data!.custom_id?.startsWith("lb:")) return leaderboardButton(env, ctx, i);
+      return reply("That button belongs to an old version of the bot.");
+    }
 
     const name = i.data!.name;
     if (isModCommand(name)) return moderationCommand(env, ctx, i);
     if (["rank", "leaderboard", "levels", "levelrole"].includes(name)) return levelingCommand(env, ctx, i);
-    if (name === "help") return reply(commands.map((c) => `/${c.name}: ${c.description}`).join("\n"), "plain");
     return reply("Unknown command.");
   },
 
