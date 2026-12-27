@@ -55,8 +55,9 @@ export async function api<T = any>(env: Env, method: string, path: string, body?
   const headers: Record<string, string> = { Authorization: `Bot ${env.DISCORD_TOKEN}` };
   const isForm = body instanceof FormData;
   if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
+  if (method === "PATCH" && !isForm && body) body = forEdit(body) as unknown;
   if (reason) headers["X-Audit-Log-Reason"] = encodeURIComponent(reason).slice(0, 512);
-  const res = await fetch(API + path, { method, headers, body: body === undefined ? undefined : isForm ? body : JSON.stringify(body) });
+  const res = await fetch(API + path, { method, headers, body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body) });
   if (!res.ok) throw new Error(`Discord ${method} ${path}: ${res.status} ${await res.text()}`);
   return (res.status === 204 ? undefined : await res.json()) as T;
 }
@@ -68,6 +69,7 @@ export const PERM = {
   MANAGE_GUILD: 1n << 5n,
   SEND: 1n << 11n,
   MANAGE_MESSAGES: 1n << 13n,
+  MANAGE_NICKNAMES: 1n << 27n,
   MANAGE_ROLES: 1n << 28n,
   MODERATE: 1n << 40n,
 };
@@ -87,6 +89,8 @@ const STYLES = {
   loading: { emoji: "<a:clurkyLoading:1518328814114181170> ", color: 0x5865f2 },
   notice: { emoji: "<a:clurkyExclamation:1518328359959007273> ", color: 0xfee75c },
   plain: { emoji: "", color: 0x5865f2 },
+  /** Only text and a file, with no box around them. */
+  bare: { emoji: "", color: 0 },
 };
 export type Kind = keyof typeof STYLES;
 export interface Result {
@@ -100,6 +104,11 @@ export interface Result {
   timestamp?: string;
   file?: { name: string; data: Uint8Array };
   image?: string;
+  /** Small picture beside the text. */
+  thumb?: string;
+  /** Further paragraphs, each under its own divider. */
+  blocks?: string[];
+  color?: number;
   components?: unknown[];
 }
 
@@ -123,14 +132,42 @@ export const embeds = (r: Result) => [
   ...(r.recent ? [{ description: `${STYLES.notice.emoji}**Actions on this user in the last 24 hours**\n${r.recent}`.slice(0, 1900), color: STYLES.notice.color }] : []),
 ];
 
+/** Components V2 messages: boards, stats, menus and lists. */
+export const V2 = 1 << 15;
+/** A message turned into V2 by an edit has to drop its old text and embeds explicitly. */
+export const forEdit = <T>(payload: T): T =>
+  (payload as { flags?: number }).flags! & V2 ? { ...payload, content: null, embeds: null } : payload;
+
+export const textBlock = (content: string) => ({ type: 10, content: content.slice(0, 3900) });
+const divider = () => ({ type: 14, divider: true, spacing: 1 });
+
+/** The V2 version of a result: a coloured box, plus the recent actions in a second one. */
+export function layout(r: Result): object[] {
+  const head = [r.author && `-# ${r.author.name}`, r.title && `### ${r.title}`, r.text && STYLES[r.kind].emoji + r.text].filter(Boolean).join("\n");
+  const inside: object[] = [];
+  if (head) inside.push(r.thumb ? { type: 9, components: [textBlock(head)], accessory: { type: 11, media: { url: r.thumb } } } : textBlock(head));
+  for (const block of r.blocks ?? []) inside.push(divider(), textBlock(block));
+  const picture = r.file ? `attachment://${r.file.name}` : r.image;
+  if (picture) inside.push({ type: 12, items: [{ media: { url: picture } }] });
+  const foot = [r.footer, r.timestamp && `<t:${Math.floor(Date.parse(r.timestamp) / 1000)}:f>`].filter(Boolean).join(" • ");
+  if (foot) inside.push(divider(), textBlock(`-# ${foot}`));
+  return [
+    { type: 17, accent_color: r.color ?? STYLES[r.kind].color, components: inside },
+    ...(r.recent ? [{ type: 17, accent_color: STYLES.notice.color, components: [textBlock(`${STYLES.notice.emoji}**Actions on this user in the last 24 hours**\n${r.recent}`.slice(0, 1900))] }] : []),
+  ];
+}
+
+/** The body of a message for a result. `v2` forces the V2 look, which a V2 message can never drop. */
+export function body(r: Result, v2 = r.kind === "plain"): Record<string, any> {
+  if (r.kind === "bare") return { content: r.text, embeds: [], components: [], allowed_mentions: { parse: [] } };
+  if (v2) return { flags: V2, components: [...layout(r), ...(r.components ?? [])], allowed_mentions: { parse: [] } };
+  return { content: "", embeds: embeds(r), components: r.components ?? [], allowed_mentions: { parse: [] } };
+}
+
 /** Sends or edits a message, uploading the image when there is one. */
-export function send(env: Env, method: string, path: string, r: Result): Promise<unknown> {
-  const payload = {
-    embeds: embeds(r),
-    components: r.components ?? [],
-    allowed_mentions: { parse: [] },
-    ...(r.file && { attachments: [{ id: 0, filename: r.file.name }] }),
-  };
+export function send(env: Env, method: string, path: string, r: Result, v2?: boolean): Promise<unknown> {
+  const made = { ...body(r, v2 || r.kind === "plain"), ...(r.file && { attachments: [{ id: 0, filename: r.file.name }] }) };
+  const payload = method === "PATCH" ? forEdit(made) : made;
   if (!r.file) return api(env, method, path, payload);
   const form = new FormData();
   form.append("payload_json", JSON.stringify(payload));
@@ -138,8 +175,10 @@ export function send(env: Env, method: string, path: string, r: Result): Promise
   return api(env, method, path, form);
 }
 
-const message = (result: Result, flags: number) =>
-  Response.json({ type: 4, data: { embeds: embeds(result), components: result.components ?? [], flags, allowed_mentions: { parse: [] } } });
+const message = (result: Result, flags: number) => {
+  const data = body(result);
+  return Response.json({ type: 4, data: { ...data, flags: flags | (data.flags ?? 0) } });
+};
 export const reply = (text: string, kind: Kind = "fail") => message({ kind, text }, 0);
 export const publicReply = (text: string, kind: Kind = "plain") => message({ kind, text }, 0);
 
@@ -163,7 +202,7 @@ export function defer(
         ? "Discord refused that. Give my role the permission, and move it above the member's roles."
         : "Something went wrong. Please try again.");
     }
-    await send(env, "PATCH", await shown, result);
+    await send(env, "PATCH", await shown, result, !!((i.message?.flags ?? 0) & V2) && button);
   })());
   if (button) return Response.json({ type: 6 }); // keep the current page until the new one is ready
   return message({ kind: "loading", text: "Working on it..." }, 0);

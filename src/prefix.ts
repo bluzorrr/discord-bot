@@ -7,6 +7,7 @@ import { levelingCommand } from "./leveling.ts";
 import { access } from "./access.ts";
 import { giveawayCommand } from "./giveaway.ts";
 import { gifCommand } from "./gif.ts";
+import { infoCommand, INFO_COMMANDS } from "./info.ts";
 
 /** Reads the words of a message into command options. Returns null if something needed is missing or wrong. */
 export function parseArgs(wanted: Opt[], words: string[]): Option[] | null {
@@ -25,8 +26,8 @@ export function parseArgs(wanted: Opt[], words: string[]): Option[] | null {
     else if (o.type === 4) {
       const n = Number(word);
       if (Number.isInteger(n) && n >= ((o.min_value as number) ?? n) && n <= ((o.max_value as number) ?? n)) value = n;
-    } else if (o.name === "reason") {
-      value = words.slice(at).join(" ").slice(0, 400);
+    } else if (o.name === "reason" || o.name === "nickname") {
+      value = words.slice(at).join(" ").slice(0, o.name === "reason" ? 400 : 32);
       at = words.length;
       options.push({ name: o.name, value });
       continue;
@@ -119,11 +120,12 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   try {
     const response = name === "gw" ? await giveawayCommand(env, ctx, i)
       : name === "gif" ? gifCommand(env, ctx, i)
+      : INFO_COMMANDS.includes(name) ? infoCommand(env, ctx, i)
       : isModCommand(name) ? moderationCommand(env, ctx, i) : await levelingCommand(env, ctx, i);
     // With nothing left running, the response itself is the answer. Otherwise it is only the loading notice.
     if (!pending.length) {
-      const { data } = (await response.json()) as { data: { embeds: unknown[]; components?: unknown[] } };
-      await api(env, "POST", channel, { embeds: data.embeds, components: data.components ?? [], allowed_mentions: { parse: [] } });
+      const { data } = (await response.json()) as { data: object };
+      await api(env, "POST", channel, data);
     }
     await Promise.all(pending);
   } catch (err) {

@@ -1,5 +1,5 @@
 /** How giveaway messages look. */
-import { embeds, note } from "./discord.ts";
+import { type Result, V2, layout, textBlock } from "./discord.ts";
 
 export interface Bonus { id: string; name: string; entries: number }
 export interface Giveaway {
@@ -29,7 +29,7 @@ export function duration(seconds: number): string {
   return parts.join(" ") || "0 seconds";
 }
 
-export function embed(g: Giveaway, count: number, winners: string[] = []) {
+export function card(g: Giveaway, count: number, winners: string[] = []): Result {
   const draft = g.state === "draft";
   const ended = g.state === "ended";
   const ends = draft ? Math.floor(Date.now() / 1000) + g.duration : g.ends_at;
@@ -44,46 +44,51 @@ export function embed(g: Giveaway, count: number, winners: string[] = []) {
     `Hosted by: <@${g.host_id}>`,
     draft ? `Duration: **${duration(g.duration)}**` : `${ended ? "Ended" : "Ends"}: <t:${ends}:R> (<t:${ends}:f>)`,
     ...(ended ? [`Participants: **${count}**`] : []),
-    ...(g.roles.length ? ["", "**Extra Entries:**", ...g.roles.map((r) => `<@&${r.id}>: **${r.entries}** entries`)] : []),
-    ...(must.length ? ["", "Must have:", ...must] : []),
-    ...(g.bypass_role && must.length ? ["", `Requirements Bypass Role: <@&${g.bypass_role}>`] : []),
-    ...(g.winner_role ? ["", `Winner Role: <@&${g.winner_role}>`] : []),
-    ...(g.claim ? ["", `Claim Time: **${duration(g.claim)}**`] : []),
+    ...(g.winner_role ? [`Winner Role: <@&${g.winner_role}>`] : []),
+    ...(g.claim ? [`Claim Time: **${duration(g.claim)}**`] : []),
+  ];
+  const blocks = [
+    ...(g.roles.length ? [["**Extra Entries:**", ...g.roles.map((r) => `<@&${r.id}>: **${r.entries}** entries`)].join("\n")] : []),
+    ...(must.length ? [["Must have:", ...must, ...(g.bypass_role ? [`Requirements Bypass Role: <@&${g.bypass_role}>`] : [])].join("\n")] : []),
   ];
   return {
+    kind: "plain",
     title: (g.custom.title ?? g.prize).slice(0, 256),
-    description: lines.join("\n"),
+    text: lines.join("\n"),
+    blocks,
     color: g.custom.color ?? 0x3498db,
-    footer: { text: `ID ${g.id} • ${ended ? "Ended" : "Ends"} at` },
+    thumb: g.thumbnail ?? undefined,
+    footer: `ID ${g.id} • ${ended ? "Ended" : "Ends"} at`,
     timestamp: new Date(ends * 1000).toISOString(),
-    ...(g.thumbnail && { thumbnail: { url: g.thumbnail } }),
   };
 }
 
 /** The public message for a running or finished giveaway. */
 export function view(g: Giveaway, count: number, winners: string[] = []) {
   return {
-    content: g.custom.content ?? "",
-    embeds: [embed(g, count, winners)],
-    components: [row(
-      button(1, String(count), `gw:enter:${g.id}`, "🎉", g.state !== "active"),
-      button(2, "Participants", `gw:people:${g.id}:0`, "👥"),
-    )],
+    flags: V2,
+    components: [
+      ...(g.custom.content ? [textBlock(g.custom.content)] : []),
+      ...layout(card(g, count, winners)),
+      row(
+        button(1, String(count), `gw:enter:${g.id}`, "🎉", g.state !== "active"),
+        button(2, "Participants", `gw:people:${g.id}:0`, "👥"),
+      ),
+    ],
     allowed_mentions: { parse: [] },
   };
 }
 
 /** What the host sees before anything is posted. */
 export function preview(g: Giveaway, expires: number) {
-  const mark = embeds(note(""))[0];
   const emoji = "<a:clurkyExclamation:1518328359959007273>";
+  const settings = `Posts in <#${g.channel_id}> • DM winners: **${g.dm_winner ? "on" : "off"}** • DM host: **${g.dm_host ? "on" : "off"}**${g.custom.content ? `\nMessage above it: ${g.custom.content}` : ""}`;
   return {
-    content: `${emoji} Review your giveaway and **click "Start" to start this giveaway**! This message expires <t:${expires}:R>! ${emoji}`,
-    embeds: [
-      embed(g, 0),
-      { color: mark.color, description: `Posts in <#${g.channel_id}> • DM winners: **${g.dm_winner ? "on" : "off"}** • DM host: **${g.dm_host ? "on" : "off"}**${g.custom.content ? `\nMessage above it: ${g.custom.content}` : ""}` },
-    ],
+    flags: V2,
     components: [
+      textBlock(`${emoji} Review your giveaway and **click "Start" to start this giveaway**! This message expires <t:${expires}:R>! ${emoji}`),
+      ...layout(card(g, 0)),
+      textBlock(`-# ${settings}`),
       row(button(1, "Edit", `gw:edit:${g.id}`, "🔧"), button(3, "Start", `gw:start:${g.id}`, "▶️")),
       row(button(1, "Customize Message", `gw:custom:${g.id}`, "✨"), button(1, "Claim Time", `gw:claimtime:${g.id}`, "⏱️")),
       row(button(4, "Cancel", `gw:cancel:${g.id}`, "✖️")),

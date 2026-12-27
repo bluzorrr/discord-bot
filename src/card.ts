@@ -3,6 +3,7 @@ import { Resvg, initWasm } from "@resvg/resvg-wasm";
 import wasm from "@resvg/resvg-wasm/index_bg.wasm";
 import semiBold from "../assets/Montserrat-600SemiBold.ttf";
 import bold from "../assets/Montserrat-700Bold.ttf";
+import serif from "../assets/Merriweather-Bold.ttf";
 
 export interface Entry { place: number; name: string; avatar: string; level: number; progress: number }
 
@@ -10,7 +11,7 @@ let ready: Promise<void> | null = null;
 
 async function png(svg: string): Promise<Uint8Array> {
   await (ready ??= initWasm(wasm));
-  const renderer = new Resvg(svg, { font: { fontBuffers: [new Uint8Array(semiBold), new Uint8Array(bold)], defaultFontFamily: "Montserrat" } });
+  const renderer = new Resvg(svg, { font: { fontBuffers: [new Uint8Array(semiBold), new Uint8Array(bold), new Uint8Array(serif)], defaultFontFamily: "Montserrat" } });
   const image = renderer.render();
   const bytes = image.asPng();
   image.free();
@@ -68,4 +69,24 @@ export async function leaderboardCard(entries: Entry[]): Promise<Uint8Array> {
       `<rect x="116" y="${y + 82}" width="${Math.round(766 * e.progress)}" height="5" rx="2" fill="#3fbfbb"/>`;
   });
   return png(svg(900, entries.length * 108 - 8, rows.join("")));
+}
+
+export interface Rank { name: string; avatar: string; level: number; into: number; need: number; place: number }
+
+export async function rankCard(r: Rank): Promise<Uint8Array> {
+  const name = r.name.length > 18 ? `${r.name.slice(0, 17)}…` : r.name;
+  const filled = Math.round(566 * Math.min(1, r.into / r.need));
+  const stat = (label: string, value: string, gap: number) =>
+    `<tspan fill="#949ba4" dx="${gap}">${label}: </tspan><tspan fill="#ffffff">${value}</tspan>`;
+  return png(svg(732, 180,
+    `<clipPath id="card"><rect width="732" height="180" rx="20"/></clipPath>` +
+    `<g clip-path="url(#card)"><rect width="732" height="180" fill="#232428"/>` +
+    `<polygon points="486,0 732,0 732,180 622,180" fill="#3fbfbb"/></g>` +
+    avatar(await picture(r.avatar), 18, 16, 112, 56, "a") +
+    `<g font-family="Merriweather">` +
+    `<text x="142" y="62" font-size="32" fill="#ffffff">@${escape(name)}</text>` +
+    `<rect x="142" y="76" width="160" height="4" rx="2" fill="#3fbfbb"/>` +
+    `<text x="142" y="116" font-size="20">${stat("Level", String(r.level), 0)}${stat("XP", `${r.into} / ${r.need}`, 18)}${stat("Rank", `#${r.place}`, 18)}</text></g>` +
+    `<rect x="18" y="138" width="566" height="28" rx="14" fill="#ffffff"/>` +
+    (filled ? `<rect x="18" y="138" width="${Math.max(filled, 28)}" height="28" rx="14" fill="#3fbfbb"/>` : "")));
 }

@@ -1,5 +1,5 @@
 import { levelFor } from "./xp.ts";
-import { type Env, type Interaction, api, defer, reply, publicReply, has, ok, no, pager, avatarUrl, type Result, type User, optionMap, PERM, DANGEROUS } from "./discord.ts";
+import { type Env, type Interaction, api, defer, reply, has, ok, no, pager, avatarUrl, type Result, type User, optionMap, PERM, DANGEROUS } from "./discord.ts";
 
 export const gateway = (env: Env) => env.GATEWAY.get(env.GATEWAY.idFromName("main"));
 
@@ -9,9 +9,12 @@ export async function levelingCommand(env: Env, ctx: ExecutionContext, i: Intera
   const bot = gateway(env);
 
   if (name === "rank") {
-    const user: string = optionMap(i.data!.options).user ?? i.member!.user.id;
-    const r = await bot.rank(guild, user);
-    return publicReply(r.xp ? `<@${user}> is level ${r.level}, rank #${r.place}. ${r.into}/${r.need} XP to the next level (${r.xp} total).` : `<@${user}> has no XP yet.`);
+    const target: string = optionMap(i.data!.options).user ?? i.member!.user.id;
+    return defer(env, ctx, i, async () => {
+      const [u, r] = await Promise.all([api<User>(env, "GET", `/users/${target}`), bot.rank(guild, target)]);
+      const data = await bot.drawRank({ name: u.username, avatar: avatarUrl(u), level: r.level, into: r.into, need: r.need, place: r.place });
+      return { kind: "bare", text: "", file: { name: "rank.png", data } };
+    });
   }
   if (name === "leaderboard") return defer(env, ctx, i, () => leaderboardPage(env, guild, 0));
 

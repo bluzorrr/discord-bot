@@ -4,8 +4,8 @@ import { type Env, type PrefixMessage, api } from "./discord.ts";
 const bit = (n: number) => 1n << BigInt(n);
 const ADMIN = bit(3);
 const USE_COMMANDS = bit(31);
-// Kick, ban, admin, manage server, manage messages, time out.
-const MODERATOR = bit(1) | bit(2) | ADMIN | bit(5) | bit(13) | bit(40);
+// Kick, ban, admin, manage server, manage messages, nicknames, time out.
+const MODERATOR = bit(1) | bit(2) | ADMIN | bit(5) | bit(13) | bit(27) | bit(40);
 
 interface Overwrite { id: string; allow: string; deny: string }
 interface Channel { type: number; parent_id?: string; permission_overwrites?: Overwrite[] }

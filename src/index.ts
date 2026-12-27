@@ -5,6 +5,7 @@ import { levelingCommand, leaderboardButton, gateway } from "./leveling.ts";
 import { commands } from "./commands.ts";
 import { giveawayCommand, giveawayComponent, giveawayAutocomplete } from "./giveaway.ts";
 import { gifCommand } from "./gif.ts";
+import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
 
 export { Gateway } from "./gateway.ts";
@@ -51,6 +52,7 @@ export default {
     const name = i.data!.name;
     if (name === "gw") return giveawayCommand(env, ctx, i);
     if (name === "gif") return gifCommand(env, ctx, i);
+    if (INFO_COMMANDS.includes(name)) return infoCommand(env, ctx, i);
     if (isModCommand(name)) return moderationCommand(env, ctx, i);
     if (["rank", "leaderboard", "levels", "levelrole"].includes(name)) return levelingCommand(env, ctx, i);
     return reply("Unknown command.");

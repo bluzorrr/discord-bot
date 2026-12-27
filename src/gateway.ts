@@ -3,7 +3,7 @@ import { type Env, type User, type PrefixMessage, api, send, avatarUrl } from ".
 import * as xp from "./xp.ts";
 import { createJobs, startJob, runJob } from "./bulk.ts";
 import * as gw from "./gwstore.ts";
-import { levelUpCard, leaderboardCard, type Entry } from "./card.ts";
+import { levelUpCard, leaderboardCard, rankCard, type Entry, type Rank } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
 const MESSAGES = 1 << 9; // guild messages
@@ -242,7 +242,7 @@ export class Gateway extends DurableObject<Env> {
           .then(async (u) => ({ name: "levelup.png", data: await levelUpCard(avatarUrl(u), p.level - 1, p.level) }))
           .catch((err) => (console.error(err), undefined));
         await send(this.env, "POST", `/channels/${p.channel_id}/messages`, {
-          kind: "plain", text: `<@${p.user_id}> has reached level **${p.level}**. GG!`, file,
+          kind: "bare", text: `<@${p.user_id}> has reached level **${p.level}**. GG!`, file,
         });
       } catch (err) {
         console.error(err);
@@ -254,6 +254,7 @@ export class Gateway extends DurableObject<Env> {
   rank(guild: string, user: string) { return xp.rank(this.ctx.storage.sql, guild, user); }
   leaderboard(guild: string, offset: number) { return xp.leaderboard(this.ctx.storage.sql, guild, offset); }
   drawLeaderboard(entries: Entry[]) { return leaderboardCard(entries); }
+  drawRank(card: Rank) { return rankCard(card); }
   async selfTest() { return (await levelUpCard("https://cdn.discordapp.com/embed/avatars/0.png", 1, 2)).length; }
   rewards(guild: string) { return xp.rewards(this.ctx.storage.sql, guild); }
   setXp(guild: string, user: string, amount: number) { xp.setXp(this.ctx.storage.sql, guild, user, amount); }

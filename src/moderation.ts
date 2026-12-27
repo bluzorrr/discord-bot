@@ -10,6 +10,7 @@ const PERMISSIONS: Record<string, bigint> = {
   purge: PERM.MANAGE_MESSAGES, slowmode: PERM.MANAGE_CHANNELS, lock: PERM.MANAGE_CHANNELS, unlock: PERM.MANAGE_CHANNELS,
   modlog: PERM.MANAGE_GUILD, modstats: PERM.MODERATE, warnexpiry: PERM.MANAGE_GUILD, automod: PERM.MANAGE_GUILD,
   ...Object.fromEntries(ROLE_COMMANDS.map((c) => [c, PERM.MANAGE_ROLES])),
+  setnick: PERM.MANAGE_NICKNAMES | PERM.MODERATE,
   "revert-case": 0n, // checked against the case's own action
 };
 export const isModCommand = (name: string) => name in PERMISSIONS;
@@ -182,15 +183,13 @@ async function modStats(env: Env, guild: string, moderator: string): Promise<Res
   const periods: [string, number][] = [["last 7 days", now() - 7 * 86400], ["last 30 days", now() - 30 * 86400], ["all time", 0]];
   const { results } = await env.DB.prepare("SELECT action, created_at FROM cases WHERE guild_id = ? AND mod_id = ?").bind(guild, moderator).all<Case>();
   const info = await api<User>(env, "GET", `/users/${moderator}`);
+  const count = (actions: string[], since: number) => results.filter((c) => actions.includes(c.action) && c.created_at >= since).length;
   return {
     kind: "plain",
-    text: "**Moderation Statistics**",
-    author: { name: info.username, icon_url: avatarUrl(info) },
-    fields: rows.flatMap(([label, actions]) => periods.map(([period, since]) => ({
-      name: `${label} (${period}):`,
-      value: String(results.filter((c) => actions.includes(c.action) && c.created_at >= since).length),
-      inline: true,
-    }))),
+    title: "Moderation Statistics",
+    text: `**${info.username.replaceAll("_", "\\_")}**`,
+    thumb: avatarUrl(info),
+    blocks: rows.map(([label, actions]) => `**${label}**\n${periods.map(([period, since]) => `${period[0].toUpperCase() + period.slice(1)}: **${count(actions, since)}**`).join(" • ")}`),
     footer: `ID: ${moderator}`,
     timestamp: new Date().toISOString(),
   };
@@ -268,6 +267,16 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
         const expires = days ? now() + days * 86400 : null;
         const told = await tell(`You were **warned** in {server}.${expires ? ` This warning expires <t:${expires}:R>.` : ""}`);
         return record(did(`warned ${who}`), { expires, told });
+      }
+      case "setnick": {
+        if (user !== i.member!.user.id) {
+          const why = await blocked(env, i, user, true);
+          if (why) return no(why);
+        }
+        const nick = String(o.nickname).trim();
+        const clear = nick.toLowerCase() === "reset";
+        await api(env, "PATCH", `/guilds/${guild}/members/${user}`, { nick: clear ? null : nick }, `Nickname changed by ${i.member!.user.id}`);
+        return finish(ok(clear ? `Reset the nickname of <@${user}>.` : `Changed the nickname of <@${user}> to **${nick.replaceAll("*", "\\*")}**.`));
       }
       case "warnexpiry":
         await env.DB.prepare("INSERT INTO mod_config (guild_id, warn_days) VALUES (?, ?) ON CONFLICT (guild_id) DO UPDATE SET warn_days = excluded.warn_days")

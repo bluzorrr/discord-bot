@@ -20,6 +20,7 @@ export const catalog: Command[] = [
   cmd("Moderation", "kick", "Kicks a member.", "@User", [user(), reason]),
   cmd("Moderation", "timeout", "Times out a member.", "@User 10", [user(), int("minutes", "Length in minutes (max 28 days)", 1, 40320), reason]),
   cmd("Moderation", "untimeout", "Removes a member's timeout.", "@User", [user(), reason]),
+  cmd("Moderation", "setnick", "Changes a member's nickname. Use reset to clear it.", "@User Cool Name", [user(), { type: 3, name: "nickname", description: "New nickname, or reset", required: true, max_length: 32 }]),
   cmd("Moderation", "warn", "Warns a member.", "@User Be nice", [user(), reason]),
   cmd("Moderation", "warnings", "Displays all logged warnings of a member.", "@User", [user()]),
   cmd("Moderation", "clearwarnings", "Clears a member's warnings.", "@User", [user()]),
@@ -85,6 +86,8 @@ export const catalog: Command[] = [
     // b! takes these in a different order from the slash command.
     usage: ["gw create [#channel] <duration> <winners> <prize>", "gw delete <id>", "gw reroll <id> [winners]", "gw host role <role>", "gw blacklist <user or role>", "gw blacklists"],
   },
+  cmd("General", "serverinfo", "Shows information about this server.", ""),
+  cmd("General", "membercount", "Shows how many members the server has.", ""),
   cmd("General", "gif", "Sends a random funny GIF (moderators).", ""),
   cmd("General", "help", "Lists the commands, or explains one.", "warnings", [{ type: 3, name: "command", description: "Command name" }]),
 ];

@@ -1,5 +1,5 @@
 /** /gw: commands, the preview and its editor, and the buttons on giveaway messages. */
-import { type Env, type Interaction, type Result, type Option, api, embeds, defer, reply, has, isOwner, ok, no, note, optionMap, PERM, DANGEROUS } from "./discord.ts";
+import { type Env, type Interaction, type Result, type Option, api, embeds, body, forEdit, V2, defer, reply, has, isOwner, ok, no, note, optionMap, PERM, DANGEROUS } from "./discord.ts";
 import { type Bonus, type Giveaway, preview, button, row, duration as spell } from "./gwview.ts";
 import { PREVIEW_SECONDS, type Draft } from "./gwstore.ts";
 import { gateway } from "./leveling.ts";
@@ -34,8 +34,11 @@ async function unsafeRole(env: Env, i: Interaction, id: string): Promise<string 
   return null;
 }
 
-const respond = (type: 4 | 7, result: Result, components: unknown[] = [], flags = 0) =>
-  Response.json({ type, data: { content: "", embeds: embeds(result), components, flags, allowed_mentions: { parse: [] } } });
+const respond = (type: 4 | 7, result: Result, components: unknown[] = [], flags = 0, v2 = result.kind === "plain") => {
+  const made = body({ ...result, components }, v2);
+  const data = { ...made, flags: flags | (made.flags ?? 0) };
+  return Response.json({ type, data: type === 7 ? forEdit(data) : data });
+};
 /** Only the person who clicked sees this. */
 const quiet = (result: Result, components: unknown[] = []) => respond(4, result, components, 64);
 
@@ -203,8 +206,11 @@ export async function giveawayComponent(env: Env, ctx: ExecutionContext, i: Inte
   }
 
   // Everything below changes a preview, which only its creator may do.
+  const onV2 = !!((i.message?.flags ?? 0) & V2);
+  /** Replaces the message the button is on, keeping its kind. */
+  const swap = (result: Result, components: unknown[] = [], flags = 0) => respond(7, result, components, flags, onV2);
   let g = await bot.gwGet(guild, id);
-  if (!g || g.state !== "draft" || expires(g) < Date.now() / 1000) return respond(7, no("That preview has expired. Run the command again."));
+  if (!g || g.state !== "draft" || expires(g) < Date.now() / 1000) return swap(no("That preview has expired. Run the command again."));
   if (user.id !== g.creator_id && !isOwner(env, i)) return quiet(no("Only the person setting up this giveaway can do that."));
 
   /** Saves a change and shows it, wherever it was made from. */
@@ -216,7 +222,7 @@ export async function giveawayComponent(env: Env, ctx: ExecutionContext, i: Inte
       const menu = editMenu(next, done);
       return respond(7, menu.result, menu.components, 64);
     }
-    return Response.json({ type: 7, data: shown(next) });
+    return Response.json({ type: 7, data: forEdit(shown(next)) });
   };
   const values = i.data!.values ?? [];
   const typed: Record<string, string> = Object.fromEntries((i.data!.components ?? []).flatMap((c) => c.components).map((c) => [c.custom_id, c.value.trim()]));
@@ -224,7 +230,7 @@ export async function giveawayComponent(env: Env, ctx: ExecutionContext, i: Inte
   switch (action) {
     case "cancel":
       await bot.gwDelete(guild, id, "draft");
-      return respond(7, note("Giveaway cancelled."));
+      return swap(note("Giveaway cancelled."));
     case "edit": {
       await bot.gwUpdate(guild, id, { preview: `/channels/${i.channel_id}/messages/${i.message!.id}` });
       const menu = editMenu(g);

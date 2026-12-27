@@ -31,6 +31,14 @@ const storage = {
 const sent: any[] = [];
 const socket: any = { listeners: {} as any, accept() {}, close() {}, send: (m: string) => sent.push(JSON.parse(m)), addEventListener(t: string, f: any) { this.listeners[t] = f; } };
 let channelRules: any[] = [];
+/** All the text in a message, whether it uses embeds or Components V2. */
+const read = (p: any): string => {
+  const found: string[] = p.content ? [p.content] : [];
+  for (const e of p.embeds ?? []) found.push([e.title, e.description].join(" "));
+  const walk = (list: any[] = []) => { for (const c of list) { if (c.type === 10) found.push(c.content); walk(c.components); } };
+  walk(p.components);
+  return found.join("\n");
+};
 const calls: string[] = []; const edits: string[] = []; const sentOut: any[] = [];
 const PNG = readFileSync(new URL("./avatar.png", import.meta.url));
 globalThis.fetch = (async (url: string, init: any) => {
@@ -42,13 +50,16 @@ globalThis.fetch = (async (url: string, init: any) => {
     const form = init.body instanceof FormData;
     const payload = JSON.parse(form ? (init.body.get("payload_json") as string) : init.body);
     sentOut.push({ path, payload, file: form ? Buffer.from(await init.body.get("files[0]").arrayBuffer()) : null });
-    if (path.startsWith("/webhooks")) edits.push(payload.embeds.map((e: any) => [e.title, e.description].join(" ")).join("\n"));
+    if (path.startsWith("/webhooks")) edits.push(read(payload));
   }
   if (path === "/users/@me/channels") return Response.json({ id: "dm" });
   if (path.startsWith("/users/")) return Response.json({ id: "123456789012345678", username: "bluzor.", avatar: null });
   if (path === "/guilds/g") return Response.json({ name: "Test Server", owner_id: "owner", roles: [{ id: "g", position: 0, permissions: String(1n << 31n) }, { id: "mod", position: 5, permissions: String(1n << 40n) }, { id: "low", position: 1, permissions: "0" }, { id: "bot", position: 9, permissions: "0" }, { id: "22222222222222222", position: 2, permissions: "0" }] });
   if (path === "/guilds/g/members/app") return Response.json({ roles: ["bot"] });
   if (init.method === "POST" && path.endsWith("/messages")) return Response.json({ id: "msg1" });
+  if (path === "/guilds/g?with_counts=true") return Response.json({ id: "1583459955586105447", name: "Test Server", icon: "abc", owner_id: "owner", roles: [{}], approximate_member_count: 14, premium_tier: 1, premium_subscription_count: 2 });
+  if (path === "/guilds/g/channels") return Response.json([{ type: 0 }, { type: 0 }, { type: 2 }, { type: 4 }]);
+  if (path === "/guilds/g/threads/active") return Response.json({ threads: [{}] });
   if (path === "/channels/p") return Response.json({ type: 0, permission_overwrites: channelRules });
   if (path === "/guilds/g/auto-moderation/rules" && init.method === "GET") return Response.json([{ id: "old", name: "Guard: spam", creator_id: "app", trigger_type: 3 }, { id: "theirs", name: "x", creator_id: "someone", trigger_type: 1 }]);
   if (path.startsWith("/guilds/g/members?")) return Response.json([{ user: { id: "1" }, roles: [] }, { user: { id: "2", bot: true }, roles: [] }]);
@@ -72,7 +83,7 @@ async function run(name: string, options: any[] = [], permissions = String(1n <<
   const res = await worker.fetch(new Request("https://b/", { method: "POST", body, headers: { "x-signature-ed25519": sig, "x-signature-timestamp": "1" } }), env, { waitUntil: (p: any) => pending.push(p) } as any);
   await Promise.all(pending);
   const json = (await res.json()) as any;
-  const first = json.data.embeds[0].description as string;
+  const first = read(json.data);
   return first.includes("clurkyLoading") ? edits.at(-1)! : first;
 }
 const u = (value: string) => [{ name: "user", value }];
@@ -103,10 +114,9 @@ d1.exec("UPDATE cases SET expires_at = 1 WHERE action='warn'");
 assert.match(await run("warnings", u("victim")), /No active warnings/);
 for (let n = 0; n < 6; n++) await run("warn", u("victim"));
 await run("warnings", u("victim"));
-assert.equal(sentOut.at(-1).payload.components[0].components.length, 2);
+assert.equal(sentOut.at(-1).payload.components.at(-1).components.length, 2);
 await run("modstats", u("me"));
-assert.equal(sentOut.at(-1).payload.embeds[0].fields.length, 15);
-assert.equal(sentOut.at(-1).payload.embeds[0].fields[11].value, "7");
+assert.match(read(sentOut.at(-1).payload), /\*\*Warns\*\*\nLast 7 days: \*\*7\*\*/);
 env.OWNER_ID = "me";
 assert.match(await run("kick", u("boss"), "0"), /Successfully kicked/);
 assert.match(await run("modlog", [{ name: "channel", value: "log" }], "0"), /logged/);
@@ -123,10 +133,14 @@ assert.equal(sent[0].d.intents, 512 | 32768);
 await gw({ op: 0, s: 1, t: "READY", d: { session_id: "S", resume_gateway_url: "wss://gateway.discord.gg" } });
 assert.equal((d1.prepare("SELECT state FROM bot_status").get() as any).state, "connected");
 await gw({ op: 0, s: 2, t: "MESSAGE_CREATE", d: { guild_id: "g", channel_id: "c", type: 0, author: { id: "early" } } });
-assert.match(await run("rank", u("early")), /hasn't|no XP|not|level 0/i);
+await run("rank", u("early"));
 await run("levels", [{ name: "on", options: [] }]);
 await gw({ op: 0, s: 2, t: "MESSAGE_CREATE", d: { guild_id: "g", channel_id: "c", type: 0, author: { id: "chatter" } } });
-assert.match(await run("rank", u("chatter")), /level 0, rank #1/);
+await run("rank", u("chatter"));
+const ranked = sentOut.at(-1);
+assert.equal(ranked.payload.attachments[0].filename, "rank.png");
+assert.deepEqual(ranked.payload.embeds, []);
+writeFileSync("/tmp/rank0.png", ranked.file);
 assert.match(await run("levelrole", [{ name: "add", options: [{ name: "level", value: 1 }, { name: "role", value: "bad" }] }]), /normal role/);
 await run("levelrole", [{ name: "add", options: [{ name: "level", value: 1 }, { name: "role", value: "r1" }] }]);
 xp.setXp(storage.sql, "g", "chatter", 99);
@@ -135,13 +149,16 @@ await gw({ op: 0, s: 3, t: "MESSAGE_CREATE", d: { guild_id: "g", channel_id: "c"
 await bot.alarm();
 assert.ok(calls.includes("PUT /guilds/g/members/chatter/roles/r1") && calls.includes("POST /channels/c/messages"));
 const levelUp = sentOut.findLast((m) => m.path === "/channels/c/messages")!;
-assert.match(levelUp.payload.embeds[0].description, /has reached level \*\*1\*\*\. GG!/);
+assert.match(levelUp.payload.content, /has reached level \*\*1\*\*\. GG!/);
+assert.deepEqual(levelUp.payload.embeds, []);
 writeFileSync("/tmp/levelup.png", levelUp.file);
 for (const [id, amount] of [["2", 400], ["3", 180], ["4", 90], ["5", 60], ["6", 20]] as const) xp.setXp(storage.sql, "g", id, amount);
 await run("leaderboard");
 const board = sentOut.at(-1);
-assert.equal(board.payload.embeds[0].title, "Test Server");
-assert.equal(board.payload.components[0].components.length, 2);
+assert.match(read(board.payload), /### Test Server/);
+assert.equal(board.payload.flags, 32768);
+assert.equal(board.payload.content, null);
+assert.equal(board.payload.components.at(-1).components.length, 2);
 writeFileSync("/tmp/leaderboard.png", board.file);
 // b! commands
 const V = "111111111111111111";
@@ -149,7 +166,7 @@ const say = async (content: string, roles = ["mod"]) => {
   const before = sentOut.length;
   await gw({ op: 0, s: 9, t: "MESSAGE_CREATE", d: { id: "999999999999999999", guild_id: "g", channel_id: "p", type: 0, content, author: { id: "me" }, member: { roles }, mentions: [{ id: V, username: "victim_1", avatar: null }] } });
   await bot.alarm();
-  return sentOut.slice(before).filter((m) => m.path.startsWith("/channels/p/")).map((m) => m.payload.embeds.map((e: any) => [e.title, e.description].join(" ")).join("\n")).at(-1) ?? "";
+  return sentOut.slice(before).filter((m) => m.path.startsWith("/channels/p/")).map((m) => read(m.payload)).at(-1) ?? "";
 };
 assert.match(await say("b!warn"), /Command: b!warn[\s\S]*b!warn <user> \[reason\]/);
 assert.match(await say("b!timeout <@" + V + "> soon"), /Command: b!timeout/);
@@ -208,9 +225,9 @@ assert.match(text(await gwRun("create", { prize: "Nitro", winners: 1, duration: 
 assert.match(text(await gwRun("create", { prize: "Nitro", winners: 1, duration: "1h" }, { permissions: "0", roles: [] })), /host role/);
 assert.match(text(await gwRun("create", { prize: "Nitro", winners: 1, duration: "1h", winner_role: "mod" })), /moderation or admin/);
 const made = await gwRun("create", { prize: "Nitro", winners: 1, duration: "31d", daily_messages: 5, bypass_role: "mod", winner_role: "low", dm_winner: "on" });
-assert.match(made.data.content, /click "Start"/);
-assert.match(made.data.embeds[0].description, /Duration: \*\*31 days/);
-const gid = made.data.components[0].components[1].custom_id.split(":")[2];
+assert.match(read(made.data), /click "Start"/);
+assert.match(read(made.data), /Duration: \*\*31 days/);
+const gid = text(made).match(/gw:start:(\w+)/)![1];
 assert.match(text(await click(`gw:start:${gid}`, {}, { user: "other" })), /Only the person/);
 const onPreview = { message: { id: "prev", flags: 0 } };
 const panel = { message: { id: "panel", flags: 64 } };
@@ -227,7 +244,7 @@ assert.equal((await click(`gw:start:${gid}`, {}, onPreview)).type, 6);
 await new Promise((r) => setTimeout(r, 900));
 assert.ok(calls.includes("DELETE /webhooks/app/t/messages/@original"));
 const posted = sentOut.findLast((m) => m.path === "/channels/c/messages")!;
-assert.equal(posted.payload.components[0].components[1].label, "Participants");
+assert.equal(posted.payload.components.at(-1).components[1].label, "Participants");
 
 const victim = { user: "victim", roles: ["low"], permissions: "0" };
 assert.match(text(await click(`gw:enter:${gid}`, {}, victim)), /need 5 messages/);
@@ -257,7 +274,7 @@ assert.match(edits.at(-1)!, /already won/);
 
 // unclaimed prizes move on
 const second = await gwRun("create", { prize: "Role", winners: 1, duration: "1h" });
-const g2 = second.data.components[0].components[1].custom_id.split(":")[2];
+const g2 = text(second).match(/gw:start:(\w+)/)![1];
 await form(`gw:claimform:${g2}`, { v: "1m" }, onPreview);
 await click(`gw:start:${g2}`, {}, onPreview);
 await new Promise((r) => setTimeout(r, 900));
@@ -267,6 +284,18 @@ await bot.alarm();
 own.exec("UPDATE won SET claim_by = 1 WHERE claimed = 0");
 await bot.alarm();
 assert.match(JSON.stringify(sentOut.findLast((m) => m.path === "/channels/c/messages")!.payload), /didn't claim/);
+
+// server info, member count, nicknames
+await interact(2, { name: "serverinfo" }, { permissions: "0" });
+await new Promise((r) => setTimeout(r, 800));
+assert.match(read(sentOut.at(-1).payload), /\*\*Members:\*\* 14[\s\S]*Text Channels:\*\* 2[\s\S]*Threads:\*\* 1/);
+assert.match(await say("b!membercount", []), /Members:\*\* 14/);
+const nick = (user: string, nickname: string, permissions?: string) => run("setnick", [{ name: "user", value: user }, { name: "nickname", value: nickname }], permissions);
+assert.match(await nick("victim", "New", "0"), /permission/);
+assert.match(await nick("victim", "New"), /Changed the nickname/);
+assert.ok(calls.includes("PATCH /guilds/g/members/victim"));
+assert.match(await say("b!setnick <@" + V + "> Two Words"), /Two Words/);
+assert.equal(sentOut.findLast((m) => m.path === `/guilds/g/members/${V}`)!.payload.nick, "Two Words");
 
 // b! giveaways and gifs
 assert.match(await say("b!gw create 1h 2 Two words"), /permission or a giveaway host role/);
@@ -290,5 +319,6 @@ await new Promise((r) => setImmediate(r));
 await bot.alarm();
 await gw({ op: 10, d: { heartbeat_interval: 1_000_000 } });
 assert.equal(sent.at(-1).op, 6); // resumes instead of starting over
+writeFileSync("/tmp/rank.png", await bot.drawRank({ name: "bluzor.", avatar: "https://cdn.discordapp.com/a.png", level: 3, into: 173, need: 375, place: 7 }));
 console.log("All checks passed");
 process.exit(0);
