@@ -11,7 +11,13 @@ export interface Interaction {
   guild_id?: string;
   channel_id?: string;
   member?: { user: { id: string; username: string }; roles: string[]; permissions: string };
-  data?: { name?: string; custom_id?: string; options?: Option[] };
+  data?: {
+    name?: string;
+    custom_id?: string;
+    options?: Option[];
+    values?: string[];
+    components?: { component?: { custom_id: string; value: string } }[];
+  };
 }
 export interface Option { name: string; value?: string; options?: Option[] }
 

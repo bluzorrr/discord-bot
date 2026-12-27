@@ -1,6 +1,7 @@
 import { type Env, type Interaction, api, reply, verify } from "./discord.ts";
 import { modulesCommand } from "./modules.ts";
 import { setupCommand, panelCommand, openTicket, claimTicket, closeTicket, oncallCommand, memberCommand, unclaimTicket, renameTicket } from "./tickets.ts";
+import { panelsCommand, pickPanel, welcomeForm, submitForm } from "./panels.ts";
 import { commands } from "./commands.ts";
 
 export default {
@@ -25,6 +26,7 @@ export default {
     if (!i.guild_id || !i.member) return reply("Use this inside a server.");
 
     if (i.type === 2) {
+      if (i.data!.name === "panels") return panelsCommand(env, i);
       if (i.data!.name === "setup") return setupCommand(env, ctx, i);
       if (i.data!.name === "panel") return panelCommand(env, ctx, i);
       if (i.data!.name === "modules") return modulesCommand(env, i);
@@ -37,10 +39,13 @@ export default {
       if (i.data!.name === "help") return reply(commands.map((c) => `/${c.name}: ${c.description}`).join("\n"));
     }
     if (i.type === 3) {
+      if (i.data!.custom_id === "panels:pick") return pickPanel(env, i);
+      if (i.data!.custom_id === "panels:welcome") return welcomeForm(env, i);
       if (i.data!.custom_id === "ticket:open") return openTicket(env, ctx, i);
       if (i.data!.custom_id === "ticket:claim") return claimTicket(env, i);
       if (i.data!.custom_id === "ticket:close") return closeTicket(env, ctx, i);
     }
+    if (i.type === 5) return submitForm(env, ctx, i);
     return reply("Unknown command.");
   },
 };

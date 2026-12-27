@@ -25,6 +25,7 @@ export const commands = [
     { type: 3, name: "thumbnail", description: "Small corner image link (https)" },
     { type: 7, name: "channel", description: "Where to post (default: here)", channel_types: [0] },
   ] },
+  { ...base, name: "panels", description: "List and edit your ticket panels" },
   { ...base, name: "modules", description: "Turn features on or off", options: [
     { type: 1, name: "list", description: "Show modules" },
     { type: 1, name: "enable", description: "Turn a module on", options: [moduleOption] },

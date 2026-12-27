@@ -1,5 +1,6 @@
 import { type Env, type Interaction, api, reply, defer, isAdmin, optionMap, PERM } from "./discord.ts";
 import { isEnabled } from "./modules.ts";
+import { panelMessage, savePanel, parseColor, DEFAULT_COLOR, DEFAULT_WELCOME, DEFAULT_WELCOME_TITLE } from "./panels.ts";
 
 interface Config {
   category_id: string;
@@ -7,11 +8,12 @@ interface Config {
   log_channel_id: string;
   oncall_role_id: string | null;
   welcome_message: string | null;
+  welcome_title: string | null;
 }
 interface Ticket { id: number; opener_id: string; claimed_by: string | null }
 
 const config = (env: Env, guildId: string) =>
-  env.DB.prepare("SELECT category_id, staff_role_id, log_channel_id, oncall_role_id, welcome_message FROM guild_config WHERE guild_id = ?").bind(guildId).first<Config>();
+  env.DB.prepare("SELECT category_id, staff_role_id, log_channel_id, oncall_role_id, welcome_message, welcome_title FROM guild_config WHERE guild_id = ?").bind(guildId).first<Config>();
 
 const openTicketAt = (env: Env, i: Interaction) =>
   env.DB.prepare("SELECT id, opener_id, claimed_by FROM tickets WHERE channel_id = ? AND guild_id = ? AND status = 'open'")
@@ -19,17 +21,7 @@ const openTicketAt = (env: Env, i: Interaction) =>
 
 const isStaff = (i: Interaction, cfg: Config) => isAdmin(i) || i.member!.roles.includes(cfg.staff_role_id);
 
-const DEFAULT_COLOR = 0x5865f2;
-const COLORS: Record<string, number> = { blue: 0x5865f2, green: 0x57f287, yellow: 0xfee75c, red: 0xed4245, pink: 0xeb459e, white: 0xffffff, black: 0x010101, purple: 0x9b59b6, orange: 0xe67e22 };
 const BUTTON_STYLES: Record<string, number> = { blue: 1, grey: 2, green: 3, red: 4 };
-
-export function parseColor(input?: string): number | null {
-  if (!input) return DEFAULT_COLOR;
-  const value = input.trim().toLowerCase();
-  if (value in COLORS) return COLORS[value];
-  const hex = value.replace(/^#/, "");
-  return /^[0-9a-f]{6}$/.test(hex) ? parseInt(hex, 16) : null;
-}
 
 // Slash command options are single-line, so people type \n for a new line.
 const lines = (text: string) => text.replaceAll("\\n", "\n");
@@ -77,20 +69,22 @@ export async function panelCommand(env: Env, ctx: ExecutionContext, i: Interacti
     if (opt[key] && !/^https:\/\/\S+$/.test(opt[key])) return reply(`The ${key} must be an https:// link.`);
   }
 
-  const embed = {
+  const panel = {
     title: opt.title ?? "Support",
     description: lines(opt.description ?? "Press the button to open a private ticket."),
     color,
-    ...(opt.footer && { footer: { text: opt.footer } }),
-    ...(opt.image && { image: { url: opt.image } }),
-    ...(opt.thumbnail && { thumbnail: { url: opt.thumbnail } }),
+    button_label: opt.button_label ?? "Open ticket",
+    button_style: BUTTON_STYLES[opt.button_color ?? "blue"],
+    footer: opt.footer ?? null,
+    image: opt.image ?? null,
+    thumbnail: opt.thumbnail ?? null,
   };
-  const button = { type: 2, style: BUTTON_STYLES[opt.button_color ?? "blue"], label: opt.button_label ?? "Open ticket", custom_id: "ticket:open" };
 
   return defer(env, ctx, i, async () => {
-    const channel = opt.channel ?? i.channel_id;
-    await api(env, "POST", `/channels/${channel}/messages`, { embeds: [embed], components: [{ type: 1, components: [button] }] });
-    return `Panel posted in <#${channel}>.`;
+    const channel = opt.channel ?? i.channel_id!;
+    const message = await api<{ id: string }>(env, "POST", `/channels/${channel}/messages`, panelMessage(panel));
+    await savePanel(env, { ...panel, message_id: message.id, guild_id: i.guild_id!, channel_id: channel });
+    return `Panel posted in <#${channel}>. Use /panels to edit it.`;
   });
 }
 
@@ -143,7 +137,7 @@ export async function openTicket(env: Env, ctx: ExecutionContext, i: Interaction
     await api(env, "POST", `/channels/${channel.id}/messages`, {
       content: `<@${user.id}> <@&${ping}>`,
       allowed_mentions: { users: [user.id], roles: [ping] },
-      embeds: [{ description: cfg.welcome_message ?? "Describe your problem and staff will reply.", color: DEFAULT_COLOR }],
+      embeds: [{ title: cfg.welcome_title ?? DEFAULT_WELCOME_TITLE, description: cfg.welcome_message ?? DEFAULT_WELCOME, color: DEFAULT_COLOR }],
       components: [{ type: 1, components: [
         { type: 2, style: 2, label: "Claim", custom_id: "ticket:claim" },
         { type: 2, style: 4, label: "Close", custom_id: "ticket:close" },
