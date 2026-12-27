@@ -15,6 +15,9 @@ export interface Interaction {
 }
 export interface Option { name: string; value?: string; options?: Option[] }
 
+export const optionMap = (options: Option[] = []): Record<string, string> =>
+  Object.fromEntries(options.map((o) => [o.name, o.value!]));
+
 const API = "https://discord.com/api/v10";
 
 export async function api<T = any>(env: Env, method: string, path: string, body?: unknown): Promise<T> {

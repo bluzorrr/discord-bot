@@ -12,10 +12,14 @@ const DB = { prepare: (q: string) => { let a: any[] = []; const s = {
 }; return s; } };
 
 const calls: string[] = []; const edits: string[] = [];
+const posted: any[] = [];
 globalThis.fetch = (async (url: string, init: any) => {
   const path = url.replace("https://discord.com/api/v10", "");
   calls.push(`${init.method} ${path}`);
   if (path.startsWith("/webhooks")) edits.push(JSON.parse(init.body).content);
+  if (path === "/guilds/g/roles" && init.method === "GET") return Response.json([{ id: "mod", permissions: "4", managed: false, mentionable: true }]);
+  if (path === "/guilds/g/roles") return Response.json({ id: "oc", mentionable: true });
+  if (path === "/channels/chan1/messages" || path === "/channels/chan9/messages") posted.push(JSON.parse(init.body));
   if (path.endsWith("/channels") && init.method === "POST") return Response.json({ id: "chan1" });
   if (path.includes("messages?limit")) return Response.json([{ id: "1", timestamp: "t", author: { username: "u" }, content: "help" }]);
   return Response.json({});
@@ -42,9 +46,28 @@ assert.equal((await send({ type: 1 })).json.type, 1);
 const setup = (m: any) => send({ ...base, type: 2, member: m, data: { name: "setup", options: [{ name: "tickets", options: [
   { name: "category", value: "cat" }, { name: "staff_role", value: "staff" }, { name: "log_channel", value: "log" }] }] } });
 assert.match((await setup(member("pleb"))).json.data.content, /Manage Server/);
-assert.match((await setup(member("admin", [], "32"))).json.data.content, /saved/);
+await setup(member("admin", [], "32"));
+assert.match(edits.at(-1)!, /Saved/);
+const cmd = (name: string, m: any, options: any[] = []) => send({ ...base, type: 2, member: m, data: { name, options } });
+const admin = member("admin", [], "32"), staff = member("s", ["staff"]);
+await send({ ...base, type: 2, member: admin, data: { name: "setup", options: [{ name: "tickets", options: [
+  { name: "category", value: "cat" }, { name: "staff_role", value: "staff" }, { name: "log_channel", value: "log" }, { name: "oncall_role", value: "mod" }] }] } });
+assert.match(edits.at(-1)!, /different on-call role/);
+await cmd("panel", admin, [{ name: "color", value: "#ff8800" }, { name: "title", value: "Help" }, { name: "description", value: "a\\nb" }, { name: "channel", value: "chan9" }]);
+assert.deepEqual([posted.at(-1).embeds[0].color, posted.at(-1).embeds[0].title, posted.at(-1).embeds[0].description], [0xff8800, "Help", "a\nb"]);
+assert.match((await cmd("panel", admin, [{ name: "color", value: "nope" }])).json.data.content, /color like/);
 await click("ticket:open", member("u1"));
 assert.match(edits.at(-1)!, /Ticket opened/);
+assert.deepEqual(posted.at(-1).allowed_mentions.roles, ["oc"]);
+await cmd("oncall", staff, [{ name: "on" }]);
+assert.ok(calls.includes("PUT /guilds/g/members/s/roles/oc"));
+assert.match((await cmd("oncall", member("pleb"), [{ name: "on" }])).json.data.content, /Only staff/);
+await cmd("add", staff, [{ name: "user", value: "f" }]);
+assert.ok(calls.includes("PUT /channels/chan1/permissions/f"));
+await cmd("remove", staff, [{ name: "user", value: "f" }]);
+assert.ok(calls.includes("DELETE /channels/chan1/permissions/f"));
+assert.match((await cmd("remove", staff, [{ name: "user", value: "u1" }])).json.data.content, /opened the ticket/);
+assert.match((await cmd("add", member("u1"), [{ name: "user", value: "f" }])).json.data.content, /Only staff/);
 await click("ticket:open", member("u1"));
 assert.match(edits.at(-1)!, /already have/);
 assert.match((await click("ticket:claim", member("u1"))).json.data.content, /Only staff/);
