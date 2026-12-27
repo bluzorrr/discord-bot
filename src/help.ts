@@ -20,7 +20,7 @@ export function helpMenu(command: Command): Result {
 export const commandList = (): Result => ({
   kind: "plain",
   author: { name: "Help Menu" },
-  text: ["Moderation", "Leveling", "General"]
+  text: ["Moderation", "Roles", "Leveling", "General"]
     .map((m) => `**${m}**\n${catalog.filter((c) => c.module === m).map((c) => `\`b!${c.name}\` ${c.description}`).join("\n")}`)
     .join("\n\n"),
 });

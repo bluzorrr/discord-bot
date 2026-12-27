@@ -13,7 +13,7 @@ export async function levelingCommand(env: Env, ctx: ExecutionContext, i: Intera
     const r = await bot.rank(guild, user);
     return publicReply(r.xp ? `<@${user}> is level ${r.level}, rank #${r.place}. ${r.into}/${r.need} XP to the next level (${r.xp} total).` : `<@${user}> has no XP yet.`);
   }
-  if (name === "leaderboard") return defer(env, ctx, i, () => leaderboardPage(env, guild, 0), { visible: true });
+  if (name === "leaderboard") return defer(env, ctx, i, () => leaderboardPage(env, guild, 0));
 
   if (!has(env, i, PERM.MANAGE_GUILD)) return reply("You need the Manage Server permission.");
   const sub = i.data!.options![0];

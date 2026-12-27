@@ -61,6 +61,7 @@ export const PERM = {
   MANAGE_GUILD: 1n << 5n,
   SEND: 1n << 11n,
   MANAGE_MESSAGES: 1n << 13n,
+  MANAGE_ROLES: 1n << 28n,
   MODERATE: 1n << 40n,
 };
 
@@ -130,14 +131,13 @@ export function send(env: Env, method: string, path: string, r: Result): Promise
 
 const message = (result: Result, flags: number) =>
   Response.json({ type: 4, data: { embeds: embeds(result), components: result.components ?? [], flags, allowed_mentions: { parse: [] } } });
-export const reply = (text: string, kind: Kind = "fail") => message({ kind, text }, 64); // only the caller sees it
+export const reply = (text: string, kind: Kind = "fail") => message({ kind, text }, 0);
 export const publicReply = (text: string, kind: Kind = "plain") => message({ kind, text }, 0);
-export const show = (result: Result) => message(result, 64);
 
 /** Show a loading embed now (Discord allows 3 seconds), then replace it with the result. */
 export function defer(
   env: Env, ctx: ExecutionContext, i: Interaction, work: () => Promise<Result>,
-  { visible = false, button = false } = {},
+  { button = false } = {},
 ): Response {
   // Discord must receive the first response before it can be edited, hence the short wait.
   const shown = i.prefix
@@ -157,7 +157,7 @@ export function defer(
     await send(env, "PATCH", await shown, result);
   })());
   if (button) return Response.json({ type: 6 }); // keep the current page until the new one is ready
-  return message({ kind: "loading", text: "Working on it..." }, visible ? 0 : 64);
+  return message({ kind: "loading", text: "Working on it..." }, 0);
 }
 
 /** Previous and next buttons; `id` receives the page to open. */

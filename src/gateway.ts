@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { type Env, type User, type PrefixMessage, api, send, avatarUrl } from "./discord.ts";
 import * as xp from "./xp.ts";
+import { createJobs, startJob, runJob } from "./bulk.ts";
 import { levelUpCard, leaderboardCard, type Entry } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
@@ -23,6 +24,7 @@ export class Gateway extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     xp.createTables(this.ctx.storage.sql);
+    createJobs(this.ctx.storage.sql);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS commands (id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT, at INTEGER)");
   }
 
@@ -44,6 +46,14 @@ export class Gateway extends DurableObject<Env> {
     if (this.seq !== null && this.seq !== (await this.ctx.storage.get("seq"))) await this.ctx.storage.put("seq", this.seq);
     await this.runCommands();
     await this.flush();
+    // Bulk role jobs come back sooner than the normal tick.
+    if (await runJob(this.env, this.ctx.storage.sql)) await this.ctx.storage.setAlarm(Date.now() + 10_000);
+  }
+
+  async startBulk(guild: string, role: string, botsOnly: boolean, channel: string): Promise<boolean> {
+    const started = startJob(this.ctx.storage.sql, guild, role, botsOnly, channel);
+    if (started) await this.ctx.storage.setAlarm(Date.now() + 2000);
+    return started;
   }
 
   private async intents(): Promise<number> {

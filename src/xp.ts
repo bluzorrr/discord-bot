@@ -12,13 +12,13 @@ export function levelFor(xp: number): { level: number; into: number; need: numbe
 export function createTables(sql: Sql): void {
   sql.exec("CREATE TABLE IF NOT EXISTS xp (guild_id TEXT, user_id TEXT, xp INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (guild_id, user_id))");
   sql.exec("CREATE INDEX IF NOT EXISTS xp_rank ON xp (guild_id, xp DESC)");
-  sql.exec("CREATE TABLE IF NOT EXISTS settings (guild_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 1, channel_id TEXT)");
+  sql.exec("CREATE TABLE IF NOT EXISTS settings (guild_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, channel_id TEXT)");
   sql.exec("CREATE TABLE IF NOT EXISTS rewards (guild_id TEXT, level INTEGER, role_id TEXT, PRIMARY KEY (guild_id, level))");
   sql.exec("CREATE TABLE IF NOT EXISTS pending (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, user_id TEXT, level INTEGER, channel_id TEXT)");
 }
 
 const settings = (sql: Sql, guild: string): { enabled: number; channel_id: string | null } =>
-  sql.exec("SELECT enabled, channel_id FROM settings WHERE guild_id = ?", guild).toArray()[0] ?? { enabled: 1, channel_id: null };
+  sql.exec("SELECT enabled, channel_id FROM settings WHERE guild_id = ?", guild).toArray()[0] ?? { enabled: 0, channel_id: null };
 
 /** Gives 15-25 XP at most once a minute per member. Returns true when it queued a level-up. */
 export function addMessage(sql: Sql, guild: string, user: string, channel: string, now = Date.now(), random = Math.random()): boolean {

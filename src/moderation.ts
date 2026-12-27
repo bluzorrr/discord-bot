@@ -1,4 +1,6 @@
-import { type Env, type Interaction, api, defer, reply, has, isOwner, ok, no, note, embeds, type Result, type User, avatarUrl, pager, optionMap, PERM } from "./discord.ts";
+import { automod } from "./automod.ts";
+import { roleCommand, ROLE_COMMANDS } from "./roles.ts";
+import { type Env, type Interaction, api, defer, reply, has, isOwner, ok, no, note, embeds, send, type Result, type User, avatarUrl, pager, optionMap, PERM } from "./discord.ts";
 
 interface Role { id: string; position: number }
 
@@ -6,18 +8,20 @@ const PERMISSIONS: Record<string, bigint> = {
   ban: PERM.BAN, unban: PERM.BAN, kick: PERM.KICK,
   timeout: PERM.MODERATE, untimeout: PERM.MODERATE, warn: PERM.MODERATE, warnings: PERM.MODERATE, clearwarnings: PERM.MODERATE,
   purge: PERM.MANAGE_MESSAGES, slowmode: PERM.MANAGE_CHANNELS, lock: PERM.MANAGE_CHANNELS, unlock: PERM.MANAGE_CHANNELS,
-  modlog: PERM.MANAGE_GUILD, modstats: PERM.MODERATE,
+  modlog: PERM.MANAGE_GUILD, modstats: PERM.MODERATE, warnexpiry: PERM.MANAGE_GUILD, automod: PERM.MANAGE_GUILD,
+  ...Object.fromEntries(ROLE_COMMANDS.map((c) => [c, PERM.MANAGE_ROLES])),
   "revert-case": 0n, // checked against the case's own action
 };
 export const isModCommand = (name: string) => name in PERMISSIONS;
 
 /** Returns why the caller may not act on the target, or null if they may. */
-async function blocked(env: Env, i: Interaction, target: string): Promise<string | null> {
+async function blocked(env: Env, i: Interaction, target: string, botMustOutrank = false): Promise<string | null> {
   if (target === i.member!.user.id) return "You can't do that to yourself.";
   if (target === env.DISCORD_APPLICATION_ID) return "I can't do that to myself.";
   const guild = await api<{ owner_id: string; roles: Role[] }>(env, "GET", `/guilds/${i.guild_id}`);
   if (target === guild.owner_id) return "You can't do that to the server owner.";
-  if (isOwner(env, i) || i.member!.user.id === guild.owner_id) return null;
+  const unlimited = isOwner(env, i) || i.member!.user.id === guild.owner_id;
+  if (unlimited && !botMustOutrank) return null;
   let roles: string[];
   try {
     roles = (await api<{ roles: string[] }>(env, "GET", `/guilds/${i.guild_id}/members/${target}`)).roles;
@@ -26,7 +30,12 @@ async function blocked(env: Env, i: Interaction, target: string): Promise<string
     throw err;
   }
   const top = (ids: string[]) => Math.max(0, ...guild.roles.filter((r) => ids.includes(r.id)).map((r) => r.position));
-  return top(i.member!.roles) > top(roles) ? null : "Their highest role is equal to or above yours.";
+  if (!unlimited && top(i.member!.roles) <= top(roles)) return "Their highest role is equal to or above yours.";
+  if (botMustOutrank) {
+    const me = await api<{ roles: string[] }>(env, "GET", `/guilds/${i.guild_id}/members/${env.DISCORD_APPLICATION_ID}`);
+    if (top(me.roles) <= top(roles)) return "Their highest role is equal to or above mine, so move my role higher.";
+  }
+  return null;
 }
 
 async function log(env: Env, i: Interaction, result: Result, reason?: string): Promise<void> {
@@ -38,22 +47,41 @@ async function log(env: Env, i: Interaction, result: Result, reason?: string): P
   }).catch((err) => console.error(err));
 }
 
-interface Case { id: number; guild_id: string; user_id: string; mod_id: string; action: string; reason: string; data: string | null; created_at: number }
+interface Case { id: string; guild_id: string; user_id: string; mod_id: string; action: string; reason: string; data: string | null; created_at: number; expires_at: number | null }
 
 const now = () => Math.floor(Date.now() / 1000);
+const newCaseId = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
-async function addCase(env: Env, i: Interaction, user: string, action: string, reason: string, data: unknown = null): Promise<number> {
-  const row = await env.DB.prepare("INSERT INTO cases (guild_id, user_id, mod_id, action, reason, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id")
-    .bind(i.guild_id, user, i.member!.user.id, action, reason, data === null ? null : JSON.stringify(data), now()).first<{ id: number }>();
-  return row!.id;
+/** Days a warning lasts in this server; 0 means forever. */
+async function warnDays(env: Env, guild: string): Promise<number> {
+  const row = await env.DB.prepare("SELECT warn_days FROM mod_config WHERE guild_id = ?").bind(guild).first<{ warn_days: number | null }>();
+  return row?.warn_days ?? 30;
+}
+
+async function addCase(env: Env, i: Interaction, id: string, user: string, action: string, reason: string, data: unknown, expires: number | null): Promise<void> {
+  await env.DB.prepare("INSERT INTO cases (id, guild_id, user_id, mod_id, action, reason, data, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, i.guild_id, user, i.member!.user.id, action, reason, data === undefined ? null : JSON.stringify(data), now(), expires).run();
 }
 
 /** Lines describing what was done to this user in the last 24 hours, leaving out the case just made. */
-async function recent(env: Env, guild: string, user: string, except = 0): Promise<string | undefined> {
-  const { results } = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND user_id = ? AND created_at > ? AND id != ? ORDER BY id DESC LIMIT 8")
+async function recent(env: Env, guild: string, user: string, except = ""): Promise<string | undefined> {
+  const { results } = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND user_id = ? AND created_at > ? AND id != ? ORDER BY created_at DESC, rowid DESC LIMIT 8")
     .bind(guild, user, now() - 86400, except).all<Case>();
   if (!results.length) return undefined;
-  return results.map((c) => `**Case #${c.id}**: ${c.action} by <@${c.mod_id}> <t:${c.created_at}:R> (<t:${c.created_at}:f>)`).join("\n");
+  return results.map((c) => `**Case ${c.id}**: ${c.action} by <@${c.mod_id}> <t:${c.created_at}:R> (<t:${c.created_at}:f>)`).join("\n");
+}
+
+/** Tells someone what happened to them. Returns false if their DMs are closed. */
+async function dm(env: Env, guild: string, user: string, text: string): Promise<boolean> {
+  try {
+    const { name } = await api<{ name: string }>(env, "GET", `/guilds/${guild}`);
+    const channel = await api<{ id: string }>(env, "POST", "/users/@me/channels", { recipient_id: user });
+    await send(env, "POST", `/channels/${channel.id}/messages`, note(text.replace("{server}", () => `**${name}**`)));
+    return true;
+  } catch (err) {
+    console.error(err);
+    return false;
+  }
 }
 
 /** The member's current timeout, if one is still running. */
@@ -63,10 +91,10 @@ async function timeoutOf(env: Env, guild: string, user: string): Promise<string 
   return until && Date.parse(until) > Date.now() ? until : null;
 }
 
-async function revert(env: Env, i: Interaction, id: number): Promise<Result> {
+async function revert(env: Env, i: Interaction, id: string): Promise<Result> {
   const guild = i.guild_id!;
   const found = await env.DB.prepare("SELECT * FROM cases WHERE id = ? AND guild_id = ?").bind(id, guild).first<Case>();
-  if (!found) return no(`There is no case #${id}.`);
+  if (!found) return no(`There is no case ${id.slice(0, 12)}.`);
   const user = found.user_id;
   if (!has(env, i, PERMISSIONS[found.action])) return no(`You need the permission to ${found.action} to revert this case.`);
   const why = await blocked(env, i, user);
@@ -75,12 +103,12 @@ async function revert(env: Env, i: Interaction, id: number): Promise<Result> {
   // Undoing an older ban or timeout would also undo whatever came after it.
   const family = ["ban", "unban"].includes(found.action) ? ["ban", "unban"] : ["timeout", "untimeout"].includes(found.action) ? ["timeout", "untimeout"] : null;
   if (family) {
-    const later = await env.DB.prepare("SELECT id FROM cases WHERE guild_id = ? AND user_id = ? AND id > ? AND action IN (?, ?) ORDER BY id DESC LIMIT 1")
-      .bind(guild, user, id, ...family).first<{ id: number }>();
-    if (later) return no(`Revert case #${later.id} first, because it came after this one.`);
+    const later = await env.DB.prepare("SELECT id FROM cases WHERE guild_id = ? AND user_id = ? AND action IN (?, ?) AND (created_at, rowid) > (SELECT created_at, rowid FROM cases WHERE id = ?) ORDER BY created_at DESC, rowid DESC LIMIT 1")
+      .bind(guild, user, ...family, id).first<{ id: string }>();
+    if (later) return no(`Revert case ${later.id} first, because it came after this one.`);
   }
 
-  const reason = `Reverting case #${id}`;
+  const reason = `Reverting case ${id}`;
   const data = found.data ? JSON.parse(found.data) : null;
   let outcome = "";
   switch (found.action) {
@@ -108,8 +136,8 @@ async function revert(env: Env, i: Interaction, id: number): Promise<Result> {
       break;
     case "clearwarnings":
       for (const w of (data ?? []) as Case[]) {
-        await env.DB.prepare("INSERT OR IGNORE INTO cases (id, guild_id, user_id, mod_id, action, reason, created_at) VALUES (?, ?, ?, ?, 'warn', ?, ?)")
-          .bind(w.id, guild, user, w.mod_id, w.reason, w.created_at).run();
+        await env.DB.prepare("INSERT OR IGNORE INTO cases (id, guild_id, user_id, mod_id, action, reason, created_at, expires_at) VALUES (?, ?, ?, ?, 'warn', ?, ?, ?)")
+          .bind(w.id, guild, user, w.mod_id, w.reason, w.created_at, w.expires_at ?? null).run();
       }
       outcome = `Restored the warnings of <@${user}>.`;
       break;
@@ -117,24 +145,26 @@ async function revert(env: Env, i: Interaction, id: number): Promise<Result> {
       outcome = `Removed the warning from <@${user}>.`;
   }
   await env.DB.prepare("DELETE FROM cases WHERE id = ?").bind(id).run();
-  return ok(`Case #${id} (${found.action}) reverted and deleted. ${outcome}`);
+  return ok(`Case ${id} (${found.action}) reverted and deleted. ${outcome}`);
 }
 
 const PAGE = 5;
 
 export async function warningsPage(env: Env, guild: string, user: string, page: number): Promise<Result> {
-  const count = (await env.DB.prepare("SELECT COUNT(*) AS n FROM cases WHERE guild_id = ? AND user_id = ? AND action = 'warn'").bind(guild, user).first<{ n: number }>())!.n;
+  const active = "guild_id = ? AND user_id = ? AND action = 'warn' AND (expires_at IS NULL OR expires_at > ?)";
+  const time = now();
+  const count = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM cases WHERE ${active}`).bind(guild, user, time).first<{ n: number }>())!.n;
   const pages = Math.max(1, Math.ceil(count / PAGE));
   const at = Math.min(Math.max(page, 0), pages - 1);
-  const { results } = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND user_id = ? AND action = 'warn' ORDER BY id DESC LIMIT ? OFFSET ?")
-    .bind(guild, user, PAGE, at * PAGE).all<Case>();
+  const { results } = await env.DB.prepare(`SELECT * FROM cases WHERE ${active} ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`)
+    .bind(guild, user, time, PAGE, at * PAGE).all<Case>();
   const info = await api<User>(env, "GET", `/users/${user}`);
   const list = results.map((w, n) =>
-    `**${at * PAGE + n + 1}.** WARN (Case: ${w.id})\n> **Reason:** ${w.reason.slice(0, 300).replaceAll("\n", " ")}\n> **Moderator:** <@${w.mod_id}>\n> **Date:** <t:${w.created_at}:F>`);
+    `**${at * PAGE + n + 1}.** WARN (Case: ${w.id})\n> **Reason:** ${w.reason.slice(0, 300).replaceAll("\n", " ")}\n> **Moderator:** <@${w.mod_id}>\n> **Date:** <t:${w.created_at}:F>\n> **Expires:** ${w.expires_at ? `<t:${w.expires_at}:R>` : "never"}`);
   return {
     kind: "plain",
     title: `Warnings: ${info.username}`,
-    text: list.join("\n\n") || "No warnings.",
+    text: list.join("\n\n") || "No active warnings.",
     footer: `Page ${at + 1}/${pages}`,
     recent: at === 0 ? await recent(env, guild, user) : undefined,
     components: pager(at, pages, (p) => `warns:${user}:${p}`),
@@ -184,40 +214,77 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
       await log(env, i, result, why);
       return result;
     };
+    const id = newCaseId();
     /** Saves the case and reports it together with the user's recent history. */
-    const record = async (text: string, data?: unknown) => {
-      const id = await addCase(env, i, user, name, reason, data);
-      const result = await finish(ok(`${text} (Case: ${id}).`), o.user || o.user_id ? reason : undefined);
+    const record = async (text: string, { data, expires = null, told }: { data?: unknown; expires?: number | null; told?: boolean } = {}) => {
+      await addCase(env, i, id, user, name, reason, data, expires);
+      const result = await finish(ok(`${text} (Case: ${id}).${told === false ? "\nI couldn't DM them." : ""}`), o.user || o.user_id ? reason : undefined);
       return { ...result, recent: await recent(env, guild, user, id) };
     };
+    const tell = (what: string) => dm(env, guild, user, `${what}\n**Reason:** ${reason}\nCase: ${id}`);
+    /** Bans and kicks are announced first, because afterwards the DM can no longer be delivered. */
+    const tellThen = async (what: string, action: () => Promise<unknown>) => {
+      const told = await tell(what);
+      try {
+        await action();
+      } catch (err) {
+        if (told) await dm(env, guild, user, "Correction: that action in {server} did not go through.");
+        throw err;
+      }
+      return told;
+    };
     if (["ban", "kick", "timeout", "untimeout", "warn", "clearwarnings"].includes(name)) {
-      const why = await blocked(env, i, user);
+      const why = await blocked(env, i, user, ["ban", "kick", "timeout"].includes(name));
       if (why) return { ...no(why), recent: await recent(env, guild, user) };
     }
 
     switch (name) {
-      case "ban":
-        await api(env, "PUT", `/guilds/${guild}/bans/${user}`, { delete_message_seconds: (o.delete_days ?? 0) * 86400 }, reason);
-        return record(did(`banned ${who}`));
+      case "ban": {
+        const told = await tellThen("You were **banned** from {server}.", () =>
+          api(env, "PUT", `/guilds/${guild}/bans/${user}`, { delete_message_seconds: (o.delete_days ?? 0) * 86400 }, reason));
+        return record(did(`banned ${who}`), { told });
+      }
       case "unban":
         await api(env, "DELETE", `/guilds/${guild}/bans/${user}`, undefined, reason);
         return record(did(`unbanned ${who}`));
-      case "kick":
-        await api(env, "DELETE", `/guilds/${guild}/members/${user}`, undefined, reason);
-        return record(did(`kicked ${who}`));
+      case "kick": {
+        const told = await tellThen("You were **kicked** from {server}.", () => api(env, "DELETE", `/guilds/${guild}/members/${user}`, undefined, reason));
+        return record(did(`kicked ${who}`), { told });
+      }
       case "timeout": {
         const previous = await timeoutOf(env, guild, user);
         await api(env, "PATCH", `/guilds/${guild}/members/${user}`, { communication_disabled_until: new Date(Date.now() + o.minutes * 60_000).toISOString() }, reason);
-        return record(did(`timed out ${who} for ${o.minutes} minutes`), { previous });
+        const told = await tell(`You were **muted** (timed out) in {server} for ${o.minutes} minutes.`);
+        return record(did(`timed out ${who} for ${o.minutes} minutes`), { data: { previous }, told });
       }
       case "untimeout": {
         const previous = await timeoutOf(env, guild, user);
         if (!previous) return { ...no(`<@${user}> isn't timed out.`), recent: await recent(env, guild, user) };
         await api(env, "PATCH", `/guilds/${guild}/members/${user}`, { communication_disabled_until: null }, reason);
-        return record(did(`removed the timeout from ${who}`), { previous });
+        return record(did(`removed the timeout from ${who}`), { data: { previous } });
       }
-      case "warn":
-        return record(did(`warned ${who}`));
+      case "warn": {
+        const days = await warnDays(env, guild);
+        const expires = days ? now() + days * 86400 : null;
+        const told = await tell(`You were **warned** in {server}.${expires ? ` This warning expires <t:${expires}:R>.` : ""}`);
+        return record(did(`warned ${who}`), { expires, told });
+      }
+      case "warnexpiry":
+        await env.DB.prepare("INSERT INTO mod_config (guild_id, warn_days) VALUES (?, ?) ON CONFLICT (guild_id) DO UPDATE SET warn_days = excluded.warn_days")
+          .bind(guild, o.days).run();
+        return finish(ok(o.days ? `New warnings will expire after ${o.days} days.` : "New warnings will never expire."));
+      case "automod": {
+        const result = await automod(env, guild, o.state === "on", o.swearing !== "allow");
+        return result.kind === "success" ? finish(result) : result;
+      }
+      case "addrole":
+      case "delrole":
+      case "moverole":
+      case "roleall":
+      case "rolebots": {
+        const result = await roleCommand(env, i);
+        return result.kind === "fail" ? result : finish(result);
+      }
       case "warnings":
         return warningsPage(env, guild, user, 0);
       case "modstats":
@@ -226,7 +293,7 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
         const { results } = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND user_id = ? AND action = 'warn'").bind(guild, user).all<Case>();
         if (!results.length) return note(`<@${user}> has no warnings.`);
         await env.DB.prepare("DELETE FROM cases WHERE guild_id = ? AND user_id = ? AND action = 'warn'").bind(guild, user).run();
-        return record(did(`cleared ${results.length} warnings of ${who}`), results);
+        return record(did(`cleared ${results.length} warnings of ${who}`), { data: results });
       }
       case "revert-case": {
         const result = await revert(env, i, o.case_id);

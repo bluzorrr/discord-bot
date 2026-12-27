@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import worker, { Gateway } from "../src/index.ts";
 import * as xp from "../src/xp.ts";
 import { runPrefix } from "../src/prefix.ts";
+import { INSULTS } from "../src/automod.ts";
 
 const d1 = new DatabaseSync(":memory:");
 d1.exec(readFileSync(new URL("../schema.sql", import.meta.url), "utf8"));
@@ -29,6 +30,7 @@ const storage = {
 
 const sent: any[] = [];
 const socket: any = { listeners: {} as any, accept() {}, close() {}, send: (m: string) => sent.push(JSON.parse(m)), addEventListener(t: string, f: any) { this.listeners[t] = f; } };
+let channelRules: any[] = [];
 const calls: string[] = []; const edits: string[] = []; const sentOut: any[] = [];
 const PNG = readFileSync(new URL("./avatar.png", import.meta.url));
 globalThis.fetch = (async (url: string, init: any) => {
@@ -42,8 +44,13 @@ globalThis.fetch = (async (url: string, init: any) => {
     sentOut.push({ path, payload, file: form ? Buffer.from(await init.body.get("files[0]").arrayBuffer()) : null });
     if (path.startsWith("/webhooks")) edits.push(payload.embeds.map((e: any) => [e.title, e.description].join(" ")).join("\n"));
   }
+  if (path === "/users/@me/channels") return Response.json({ id: "dm" });
   if (path.startsWith("/users/")) return Response.json({ id: "123456789012345678", username: "bluzor.", avatar: null });
-  if (path === "/guilds/g") return Response.json({ name: "Test Server", owner_id: "owner", roles: [{ id: "g", position: 0, permissions: "0" }, { id: "mod", position: 5, permissions: String(1n << 40n) }, { id: "low", position: 1, permissions: "0" }] });
+  if (path === "/guilds/g") return Response.json({ name: "Test Server", owner_id: "owner", roles: [{ id: "g", position: 0, permissions: String(1n << 31n) }, { id: "mod", position: 5, permissions: String(1n << 40n) }, { id: "low", position: 1, permissions: "0" }, { id: "bot", position: 9, permissions: "0" }, { id: "22222222222222222", position: 2, permissions: "0" }] });
+  if (path === "/guilds/g/members/app") return Response.json({ roles: ["bot"] });
+  if (path === "/channels/p") return Response.json({ type: 0, permission_overwrites: channelRules });
+  if (path === "/guilds/g/auto-moderation/rules" && init.method === "GET") return Response.json([{ id: "old", name: "Guard: spam", creator_id: "app", trigger_type: 3 }, { id: "theirs", name: "x", creator_id: "someone", trigger_type: 1 }]);
+  if (path.startsWith("/guilds/g/members?")) return Response.json([{ user: { id: "1" }, roles: [] }, { user: { id: "2", bot: true }, roles: [] }]);
   if (path === "/guilds/g/members/victim" || path === "/guilds/g/members/111111111111111111") return Response.json({ roles: ["low"] });
   if (path === "/guilds/g/members/boss") return Response.json({ roles: ["mod"] });
   if (path === "/guilds/g/roles") return Response.json([{ id: "r1", permissions: "0", managed: false }, { id: "bad", permissions: "8", managed: false }]);
@@ -77,16 +84,22 @@ assert.ok(!calls.some((c) => c.startsWith("PUT /guilds/g/bans")));
 await run("modlog", [{ name: "channel", value: "log" }]);
 assert.match(await run("ban", u("victim")), /Successfully banned/);
 assert.ok(calls.includes("PUT /guilds/g/bans/victim") && calls.includes("POST /channels/log/messages"));
+assert.ok(sentOut.some((m) => m.path === "/channels/dm/messages" && JSON.stringify(m.payload).includes("clurkyExclamation")));
+await run("warnexpiry", [{ name: "days", value: 7 }]);
 const warned = await run("warn", u("victim"));
-assert.match(warned, /clurkySuccess.*Successfully warned[\s\S]*Case: 2[\s\S]*last 24 hours[\s\S]*Case #1\*\*: ban by <@me> <t:\d+:R>/);
-const revert = (id: number, perms?: string) => run("revert-case", [{ name: "case_id", value: id }], perms);
-assert.match(await revert(1, "0"), /need the permission to ban/);
-assert.match(await revert(1), /reverted and deleted/);
+assert.match(warned, /clurkySuccess.*Successfully warned[\s\S]*Case: [0-9a-f]{8}[\s\S]*last 24 hours[\s\S]*\*\*: ban by <@me> <t:\d+:R>/);
+const ids = (action: string) => d1.prepare("SELECT id FROM cases WHERE action=? ORDER BY rowid DESC").all(action).map((r: any) => r.id as string);
+const revert = (id: string, perms?: string) => run("revert-case", [{ name: "case_id", value: id }], perms);
+const banId = ids("ban")[0];
+assert.match(await revert(banId, "0"), /need the permission to ban/);
+assert.match(await revert(banId), /reverted and deleted/);
 assert.ok(calls.includes("DELETE /guilds/g/bans/victim"));
-assert.match(await revert(1), /no case #1/);
+assert.match(await revert(banId), /no case/);
 await run("clearwarnings", u("victim"));
-assert.match(await revert(3), /Restored/);
-assert.match(await run("warnings", u("victim")), /Warnings: bluzor\.[\s\S]*Case: 2[\s\S]*Reason:/);
+assert.match(await revert(ids("clearwarnings")[0]), /Restored/);
+assert.match(await run("warnings", u("victim")), /Warnings: bluzor\.[\s\S]*Expires/);
+d1.exec("UPDATE cases SET expires_at = 1 WHERE action='warn'");
+assert.match(await run("warnings", u("victim")), /No active warnings/);
 for (let n = 0; n < 6; n++) await run("warn", u("victim"));
 await run("warnings", u("victim"));
 assert.equal(sentOut.at(-1).payload.components[0].components.length, 2);
@@ -108,6 +121,9 @@ assert.equal(sent[0].op, 2);
 assert.equal(sent[0].d.intents, 512 | 32768);
 await gw({ op: 0, s: 1, t: "READY", d: { session_id: "S", resume_gateway_url: "wss://gateway.discord.gg" } });
 assert.equal((d1.prepare("SELECT state FROM bot_status").get() as any).state, "connected");
+await gw({ op: 0, s: 2, t: "MESSAGE_CREATE", d: { guild_id: "g", channel_id: "c", type: 0, author: { id: "early" } } });
+assert.match(await run("rank", u("early")), /hasn't|no XP|not|level 0/i);
+await run("levels", [{ name: "on", options: [] }]);
 await gw({ op: 0, s: 2, t: "MESSAGE_CREATE", d: { guild_id: "g", channel_id: "c", type: 0, author: { id: "chatter" } } });
 assert.match(await run("rank", u("chatter")), /level 0, rank #1/);
 assert.match(await run("levelrole", [{ name: "add", options: [{ name: "level", value: 1 }, { name: "role", value: "bad" }] }]), /normal role/);
@@ -143,6 +159,35 @@ assert.match(await say("b!help"), /b!ban/);
 assert.match(await say("b!levels on", []), /Manage Server/);
 assert.match(await say("b!leaderboard", []), /Test Server/);
 assert.equal(await say("b!nothing"), "");
+// b! channel rules
+channelRules = [{ id: "g", type: 0, allow: "0", deny: String(1n << 31n) }];
+assert.equal(await say("b!leaderboard", []), "");
+assert.match(await say("b!leaderboard"), /Test Server/);
+channelRules = [];
+assert.match(await say("b!leaderboard", []), /Test Server/);
+
+// automod
+const automodCalls = () => calls.filter((c) => c.includes("auto-moderation"));
+assert.match(await run("automod", [{ name: "state", value: "on" }, { name: "swearing", value: "block" }]), /5 rules/);
+assert.ok(automodCalls().includes("PATCH /guilds/g/auto-moderation/rules/old"));
+assert.match(await run("automod", [{ name: "state", value: "on" }, { name: "swearing", value: "allow" }]), /4 rules/);
+assert.match(await run("automod", [{ name: "state", value: "off" }]), /removed my 1/);
+assert.ok(!automodCalls().some((c) => c.includes("theirs")));
+const hit = (t: string) => INSULTS.some((r) => new RegExp(r.replace("(?i)", ""), "i").test(t));
+for (const bad of ["fuck you", "you are such a bitch", "<@123> idiot", "stfu"]) assert.ok(hit(bad), bad);
+for (const fine of ["oh shit I forgot", "that was fucking great", "you did well", "what the fuck"]) assert.ok(!hit(fine), fine);
+
+// role commands
+const role = (id: string) => [{ name: "user", value: "victim" }, { name: "role", value: id }];
+assert.match(await run("addrole", role("22222222222222222")), /Gave/);
+assert.match(await run("addrole", role("bot")), /above your highest/);
+assert.match(await run("delrole", role("22222222222222222"), "0"), /permission/);
+assert.match(await run("moverole", [{ name: "role", value: "22222222222222222" }, { name: "where", value: "below" }, { name: "other", value: "low" }]), /Moved/);
+assert.match(await run("rolebots", [{ name: "role", value: "22222222222222222" }]), /all bots/);
+await bot.alarm();
+assert.ok(calls.includes("PUT /guilds/g/members/2/roles/22222222222222222") && !calls.includes("PUT /guilds/g/members/1/roles/22222222222222222"));
+assert.match(await say("b!addrole"), /Command: b!addrole/);
+
 socket.listeners.close({ code: 4014 });
 await new Promise((r) => setImmediate(r));
 await bot.alarm();

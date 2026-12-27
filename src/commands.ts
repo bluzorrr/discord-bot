@@ -1,6 +1,7 @@
 const user = (required = true) => ({ type: 6, name: "user", description: "Member", required });
 const reason = { type: 3, name: "reason", description: "Why", max_length: 400 };
 const int = (name: string, description: string, min: number, max: number) => ({ type: 4, name, description, required: true, min_value: min, max_value: max });
+const roleOpt = (name: string, description: string) => ({ type: 8, name, description, required: true });
 const sub = (name: string, description: string, options: Opt[] = []) => ({ type: 1, name, description, options });
 const textChannel = (required: boolean) => ({ type: 7, name: "channel", description: "Text channel", required, channel_types: [0] });
 
@@ -25,8 +26,22 @@ export const catalog: Command[] = [
   cmd("Moderation", "slowmode", "Sets slowmode in this channel. 0 turns it off.", "10", [int("seconds", "0 turns it off", 0, 21600)]),
   cmd("Moderation", "lock", "Stops members talking in this channel.", "", [reason]),
   cmd("Moderation", "unlock", "Lets members talk in this channel again.", "", [reason]),
-  cmd("Moderation", "revert-case", "Undoes a moderation case and deletes it.", "12", [{ type: 4, name: "case_id", description: "Case number", required: true, min_value: 1 }]),
+  cmd("Moderation", "revert-case", "Undoes a moderation case and deletes it.", "02d4f3d5", [{ type: 3, name: "case_id", description: "Case ID", required: true, max_length: 12 }]),
   cmd("Moderation", "modlog", "Chooses where moderation actions are logged.", "#mod-log", [textChannel(true)]),
+  cmd("Moderation", "warnexpiry", "Sets how many days warnings last. 0 means forever.", "30", [int("days", "Days (0 = never expire)", 0, 365)]),
+  cmd("Moderation", "automod", "Turns the built-in AutoMod protection on or off.", "on block", [
+    { type: 3, name: "state", description: "On or off", required: true, choices: ["on", "off"].map((c) => ({ name: c, value: c })) },
+    { type: 3, name: "swearing", description: "Swearing at other people (default: block)", choices: ["allow", "block"].map((c) => ({ name: c, value: c })) },
+  ]),
+  cmd("Roles", "addrole", "Gives a member a role.", "@User @Role", [user(), roleOpt("role", "Role")]),
+  cmd("Roles", "delrole", "Removes a role from a member.", "@User @Role", [user(), roleOpt("role", "Role")]),
+  cmd("Roles", "moverole", "Moves a role above or below another role.", "@Role above @Other", [
+    roleOpt("role", "Role to move"),
+    { type: 3, name: "where", description: "Above or below", required: true, choices: ["above", "below"].map((c) => ({ name: c, value: c })) },
+    roleOpt("other", "The role to move it next to"),
+  ]),
+  cmd("Roles", "roleall", "Gives a role to every member.", "@Role", [roleOpt("role", "Role")]),
+  cmd("Roles", "rolebots", "Gives a role to every bot.", "@Role", [roleOpt("role", "Role")]),
   cmd("Leveling", "rank", "Shows a member's level.", "@User", [user(false)]),
   cmd("Leveling", "leaderboard", "Shows the members with the most XP.", ""),
   cmd("Leveling", "levels", "Leveling settings.", "setxp @User 500", [

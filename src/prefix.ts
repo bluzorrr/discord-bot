@@ -4,6 +4,7 @@ import { catalog, type Opt } from "./commands.ts";
 import { helpMenu, commandList } from "./help.ts";
 import { moderationCommand, isModCommand } from "./moderation.ts";
 import { levelingCommand } from "./leveling.ts";
+import { access } from "./access.ts";
 
 /** Reads the words of a message into command options. Returns null if something needed is missing or wrong. */
 export function parseArgs(wanted: Opt[], words: string[]): Option[] | null {
@@ -27,6 +28,8 @@ export function parseArgs(wanted: Opt[], words: string[]): Option[] | null {
       at = words.length;
       options.push({ name: o.name, value });
       continue;
+    } else if (o.choices) {
+      value = (o.choices as { value: string }[]).find((c) => c.value === word.toLowerCase())?.value;
     } else if (o.name !== "user_id" || /^\d{17,20}$/.test(word)) value = word;
     if (value === undefined) return null;
     options.push({ name: o.name, value });
@@ -35,20 +38,14 @@ export function parseArgs(wanted: Opt[], words: string[]): Option[] | null {
   return options;
 }
 
-/** b! messages carry roles but not permissions, so add them up from the server's roles. */
-async function permissionsOf(env: Env, message: PrefixMessage): Promise<bigint> {
-  const guild = await api<{ owner_id: string; roles: { id: string; permissions: string }[] }>(env, "GET", `/guilds/${message.guild_id}`);
-  if (guild.owner_id === message.author.id) return 1n << 3n;
-  return guild.roles
-    .filter((r) => r.id === message.guild_id || message.member.roles.includes(r.id))
-    .reduce((all, r) => all | BigInt(r.permissions), 0n);
-}
-
 export async function runPrefix(env: Env, message: PrefixMessage): Promise<void> {
   const words = message.content.slice(2).trim().split(/\s+/);
   const name = words.shift()!.toLowerCase();
   const command = catalog.find((c) => c.name === name);
   if (!command) return; // not one of ours
+  // Members without moderation permissions are ignored where they can't use application commands.
+  const { permissions, allowed } = await access(env, message);
+  if (!allowed) return;
   const channel = `/channels/${message.channel_id}/messages`;
   const answer = async (result: Result) => void (await send(env, "POST", channel, result));
 
@@ -73,7 +70,7 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
     guild_id: message.guild_id,
     channel_id: message.channel_id,
     prefix: { messageId: message.id },
-    member: { user: { id: message.author.id }, roles: message.member.roles, permissions: String(await permissionsOf(env, message)) },
+    member: { user: { id: message.author.id }, roles: message.member.roles, permissions: String(permissions) },
     data: { name, options, resolved: { users: Object.fromEntries(message.mentions.map((u) => [u.id, u])) } },
   };
   const pending: Promise<unknown>[] = [];
