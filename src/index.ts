@@ -31,7 +31,7 @@ export default {
     const name = i.data!.name;
     if (isModCommand(name)) return moderationCommand(env, ctx, i);
     if (["rank", "leaderboard", "levels", "levelrole"].includes(name)) return levelingCommand(env, ctx, i);
-    if (name === "help") return reply(commands.map((c) => `/${c.name}: ${c.description}`).join("\n"));
+    if (name === "help") return reply(commands.map((c) => `/${c.name}: ${c.description}`).join("\n"), "plain");
     return reply("Unknown command.");
   },
 

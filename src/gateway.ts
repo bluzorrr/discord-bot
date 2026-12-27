@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { type Env, api } from "./discord.ts";
+import { type Env, api, embeds, ok } from "./discord.ts";
 import * as xp from "./xp.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
@@ -140,7 +140,7 @@ export class Gateway extends DurableObject<Env> {
           await api(this.env, "PUT", `/guilds/${p.guild_id}/members/${p.user_id}/roles/${r.role_id}`).catch((err) => console.error(err));
         }
         await api(this.env, "POST", `/channels/${p.channel_id}/messages`, {
-          content: `<@${p.user_id}> reached level ${p.level}!`, allowed_mentions: { users: [p.user_id] },
+          embeds: embeds(ok(`<@${p.user_id}> reached level ${p.level}!`)), allowed_mentions: { parse: [] },
         });
       } catch (err) {
         console.error(err);

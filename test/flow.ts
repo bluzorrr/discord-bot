@@ -33,7 +33,7 @@ globalThis.fetch = (async (url: string, init: any) => {
   if (url.startsWith("https://gateway.discord.gg")) return { webSocket: socket };
   const path = url.replace("https://discord.com/api/v10", "");
   calls.push(`${init.method} ${path}`);
-  if (path.startsWith("/webhooks")) edits.push(JSON.parse(init.body).content);
+  if (path.startsWith("/webhooks")) edits.push(JSON.parse(init.body).embeds.map((e: any) => e.description).join("\n"));
   if (path === "/guilds/g") return Response.json({ owner_id: "owner", roles: [{ id: "mod", position: 5 }, { id: "low", position: 1 }] });
   if (path === "/guilds/g/members/victim") return Response.json({ roles: ["low"] });
   if (path === "/guilds/g/members/boss") return Response.json({ roles: ["mod"] });
@@ -54,7 +54,8 @@ async function run(name: string, options: any[] = [], permissions = String(1n <<
   const res = await worker.fetch(new Request("https://b/", { method: "POST", body, headers: { "x-signature-ed25519": sig, "x-signature-timestamp": "1" } }), env, { waitUntil: (p: any) => pending.push(p) } as any);
   await Promise.all(pending);
   const json = (await res.json()) as any;
-  return json.type === 5 ? edits.at(-1)! : (json.data.content as string);
+  const first = json.data.embeds[0].description as string;
+  return first.includes("clurkyLoading") ? edits.at(-1)! : first;
 }
 const u = (value: string) => [{ name: "user", value }];
 
@@ -66,7 +67,20 @@ assert.ok(!calls.some((c) => c.startsWith("PUT /guilds/g/bans")));
 await run("modlog", [{ name: "channel", value: "log" }]);
 assert.match(await run("ban", u("victim")), /Banned/);
 assert.ok(calls.includes("PUT /guilds/g/bans/victim") && calls.includes("POST /channels/log/messages"));
-assert.match(await run("warn", u("victim")), /warning 1/);
+const warned = await run("warn", u("victim"));
+assert.match(warned, /clurkySuccess.*Warned[\s\S]*Case #2[\s\S]*last 24 hours[\s\S]*Case #1\*\*: ban by <@me> <t:\d+:R>/);
+const revert = (id: number, perms?: string) => run("revert-case", [{ name: "case_id", value: id }], perms);
+assert.match(await revert(1, "0"), /need the permission to ban/);
+assert.match(await revert(1), /reverted and deleted/);
+assert.ok(calls.includes("DELETE /guilds/g/bans/victim"));
+assert.match(await revert(1), /no case #1/);
+await run("clearwarnings", u("victim"));
+assert.match(await revert(3), /Restored/);
+assert.match(await run("warnings", u("victim")), /Case #2/);
+env.OWNER_ID = "me";
+assert.match(await run("kick", u("boss"), "0"), /Kicked/);
+assert.match(await run("modlog", [{ name: "channel", value: "log" }], "0"), /logged/);
+delete env.OWNER_ID;
 assert.match(await run("warnings", u("victim")), /No reason given/);
 
 // gateway and leveling
