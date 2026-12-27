@@ -31,3 +31,7 @@ fallthrough = true
 binding = "SELF"
 service = "discord-bot"
 entrypoint = "Prefix"
+
+# Keeps recent logs so problems can be diagnosed.
+[observability]
+enabled = true
