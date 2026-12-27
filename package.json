@@ -2,6 +2,6 @@
   "name": "discord-bot",
   "private": true,
   "type": "module",
-  "scripts": { "deploy": "wrangler deploy", "check": "tsc --noEmit", "test": "node --experimental-strip-types --experimental-sqlite test/flow.ts" },
+  "scripts": { "deploy": "wrangler deploy", "check": "tsc --noEmit", "test": "node --experimental-strip-types --experimental-sqlite --import ./test/cloudflare-shim.mjs test/flow.ts" },
   "devDependencies": { "wrangler": "^4", "typescript": "^5", "@cloudflare/workers-types": "^4", "@types/node": "^22" }
 }

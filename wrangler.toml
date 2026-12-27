@@ -6,3 +6,16 @@ compatibility_date = "2026-12-01"
 binding = "DB"
 database_name = "discord-bot"
 database_id = "0d26f89c-9f94-40cd-a04e-4336a3b425b4"
+
+# Holds the live Discord connection and the XP data.
+[[durable_objects.bindings]]
+name = "GATEWAY"
+class_name = "Gateway"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Gateway"]
+
+# Restarts the connection if it is ever down.
+[triggers]
+crons = ["* * * * *"]
