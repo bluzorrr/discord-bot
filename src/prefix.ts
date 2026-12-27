@@ -5,6 +5,8 @@ import { helpMenu, commandList } from "./help.ts";
 import { moderationCommand, isModCommand } from "./moderation.ts";
 import { levelingCommand } from "./leveling.ts";
 import { access } from "./access.ts";
+import { giveawayCommand } from "./giveaway.ts";
+import { gifCommand } from "./gif.ts";
 
 /** Reads the words of a message into command options. Returns null if something needed is missing or wrong. */
 export function parseArgs(wanted: Opt[], words: string[]): Option[] | null {
@@ -38,6 +40,36 @@ export function parseArgs(wanted: Opt[], words: string[]): Option[] | null {
   return options;
 }
 
+/** b!gw is typed differently from the slash command: the prize comes last, so it can contain spaces. */
+export function parseGiveaway(words: string[]): Option[] | null {
+  const sub = words[0]?.toLowerCase();
+  let rest = words.slice(1);
+  if (sub === "create") {
+    const channel = rest[0]?.match(/^<#(\d{17,20})>$/)?.[1];
+    if (channel) rest = rest.slice(1);
+    const [duration, winners, ...prize] = rest;
+    const n = Number(winners);
+    if (!duration || !Number.isInteger(n) || n < 1 || n > 20 || !prize.length) return null;
+    return [{ name: "create", options: [
+      { name: "duration", value: duration }, { name: "winners", value: n }, { name: "prize", value: prize.join(" ") },
+      ...(channel ? [{ name: "channel", value: channel }] : []),
+    ] }];
+  }
+  if (sub === "delete" || sub === "reroll") {
+    if (!rest[0]) return null;
+    const n = Number(rest[1] ?? 1);
+    if (sub === "reroll" && (!Number.isInteger(n) || n < 1 || n > 20)) return null;
+    return [{ name: sub, options: [{ name: "giveaway", value: rest[0].toLowerCase() }, ...(sub === "reroll" ? [{ name: "winners", value: n }] : [])] }];
+  }
+  if (sub === "blacklists") return [{ name: "blacklists", options: [] }];
+  if (sub === "blacklist") {
+    const found = rest[0]?.match(/^<@(&|!?)(\d{17,20})>$/);
+    return found ? [{ name: "blacklist", options: [{ name: found[1] === "&" ? "role" : "user", value: found[2] }] }] : null;
+  }
+  const role = sub === "host" && rest[0]?.toLowerCase() === "role" ? rest[1]?.match(/^(?:<@&(\d{17,20})>|(\d{17,20}))$/)?.slice(1).find(Boolean) : undefined;
+  return role ? [{ name: "host", options: [{ name: "role", options: [{ name: "role", value: role }] }] }] : null;
+}
+
 export async function runPrefix(env: Env, message: PrefixMessage): Promise<void> {
   const words = message.content.slice(2).trim().split(/\s+/);
   const name = words.shift()!.toLowerCase();
@@ -55,7 +87,9 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   }
 
   let options: Option[] | null;
-  if (command.options[0]?.type === 1) {
+  if (name === "gw") {
+    options = parseGiveaway(words);
+  } else if (command.options[0]?.type === 1) {
     const sub = command.options.find((o) => o.name === words[0]?.toLowerCase());
     const inner = sub && parseArgs(sub.options!, words.slice(1));
     options = sub && inner ? [{ name: sub.name, options: inner }] : null;
@@ -63,6 +97,13 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
     options = parseArgs(command.options, words);
   }
   if (!options) return answer(helpMenu(command));
+
+  // A channel typed by hand has to belong to this server.
+  const target = name === "gw" ? options[0].options?.find((o) => o.name === "channel")?.value : undefined;
+  if (target) {
+    const found = await api<{ guild_id?: string }>(env, "GET", `/channels/${target}`).catch(() => null);
+    if (found?.guild_id !== message.guild_id) return answer(no("I can't find that channel in this server."));
+  }
 
   const i: Interaction = {
     type: 2,
@@ -76,7 +117,9 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   const pending: Promise<unknown>[] = [];
   const ctx = { waitUntil: (p: Promise<unknown>) => pending.push(p) } as unknown as ExecutionContext;
   try {
-    const response = isModCommand(name) ? moderationCommand(env, ctx, i) : await levelingCommand(env, ctx, i);
+    const response = name === "gw" ? await giveawayCommand(env, ctx, i)
+      : name === "gif" ? gifCommand(env, ctx, i)
+      : isModCommand(name) ? moderationCommand(env, ctx, i) : await levelingCommand(env, ctx, i);
     // With nothing left running, the response itself is the answer. Otherwise it is only the loading notice.
     if (!pending.length) {
       const { data } = (await response.json()) as { data: { embeds: unknown[]; components?: unknown[] } };

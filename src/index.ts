@@ -3,6 +3,8 @@ import { type Env, type Interaction, type PrefixMessage, api, reply, verify } fr
 import { moderationCommand, warningsButton, isModCommand } from "./moderation.ts";
 import { levelingCommand, leaderboardButton, gateway } from "./leveling.ts";
 import { commands } from "./commands.ts";
+import { giveawayCommand, giveawayComponent, giveawayAutocomplete } from "./giveaway.ts";
+import { gifCommand } from "./gif.ts";
 import { runPrefix } from "./prefix.ts";
 
 export { Gateway } from "./gateway.ts";
@@ -37,13 +39,18 @@ export default {
     if (i.type === 1) return Response.json({ type: 1 });
     if (!i.guild_id || !i.member) return reply("Use this inside a server.");
 
-    if (i.type === 3) {
+    if (i.type === 4) return giveawayAutocomplete(env, i);
+    // Buttons, menus and forms.
+    if (i.type === 3 || i.type === 5) {
+      if (i.data!.custom_id?.startsWith("gw:")) return giveawayComponent(env, ctx, i);
       if (i.data!.custom_id?.startsWith("warns:")) return warningsButton(env, ctx, i);
       if (i.data!.custom_id?.startsWith("lb:")) return leaderboardButton(env, ctx, i);
       return reply("That button belongs to an old version of the bot.");
     }
 
     const name = i.data!.name;
+    if (name === "gw") return giveawayCommand(env, ctx, i);
+    if (name === "gif") return gifCommand(env, ctx, i);
     if (isModCommand(name)) return moderationCommand(env, ctx, i);
     if (["rank", "leaderboard", "levels", "levelrole"].includes(name)) return levelingCommand(env, ctx, i);
     return reply("Unknown command.");

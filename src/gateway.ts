@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { type Env, type User, type PrefixMessage, api, send, avatarUrl } from "./discord.ts";
 import * as xp from "./xp.ts";
 import { createJobs, startJob, runJob } from "./bulk.ts";
+import * as gw from "./gwstore.ts";
 import { levelUpCard, leaderboardCard, type Entry } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
@@ -25,6 +26,7 @@ export class Gateway extends DurableObject<Env> {
     super(ctx, env);
     xp.createTables(this.ctx.storage.sql);
     createJobs(this.ctx.storage.sql);
+    gw.createGiveawayTables(this.ctx.storage.sql);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS commands (id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT, at INTEGER)");
   }
 
@@ -48,6 +50,45 @@ export class Gateway extends DurableObject<Env> {
     await this.flush();
     // Bulk role jobs come back sooner than the normal tick.
     if (await runJob(this.env, this.ctx.storage.sql)) await this.ctx.storage.setAlarm(Date.now() + 10_000);
+    const next = await gw.tick(this.env, this.ctx.storage.sql);
+    if (next !== null) await this.wakeBy(next);
+  }
+
+  private async wakeBy(at: number): Promise<void> {
+    const set = await this.ctx.storage.getAlarm();
+    if (set === null || at < set) await this.ctx.storage.setAlarm(at);
+  }
+
+  // Used by /gw.
+  gwDraft(draft: gw.Draft) { return gw.createDraft(this.ctx.storage.sql, draft); }
+  gwGet(guild: string, id: string) { return gw.get(this.ctx.storage.sql, guild, id); }
+  gwUpdate(guild: string, id: string, changes: Partial<gw.Draft>) { return gw.update(this.ctx.storage.sql, guild, id, changes); }
+  gwPeople(guild: string, id: string, page: number) { return gw.participants(this.ctx.storage.sql, guild, id, page); }
+  gwBlacklist(guild: string) { return gw.blacklist(this.ctx.storage.sql, guild); }
+  gwToggleBlacklist(guild: string, kind: gw.ListKind, target: string) { return gw.toggleBlacklist(this.ctx.storage.sql, guild, kind, target); }
+  async gwClaim(guild: string, id: string, user: string) {
+    const result = gw.claim(this.ctx.storage.sql, guild, id, user);
+    if (result.good) await this.wakeBy(Date.now() + 2000);
+    return result;
+  }
+  gwList(guild: string, state: "active" | "ended") { return gw.list(this.ctx.storage.sql, guild, state); }
+  gwEnter(guild: string, id: string, user: string, roles: string[], hasTag: boolean) { return gw.enter(this.ctx.storage.sql, guild, id, user, roles, hasTag); }
+  gwHosts(guild: string) { return gw.hosts(this.ctx.storage.sql, guild); }
+  gwToggleHost(guild: string, role: string) { return gw.toggleHost(this.ctx.storage.sql, guild, role); }
+  gwReroll(guild: string, id: string, amount: number) {
+    return gw.reroll(this.env, this.ctx.storage.sql, guild, id, amount).finally(() => this.wakeBy(Date.now() + 2000));
+  }
+  gwDelete(guild: string, id: string, state: "active" | "draft" = "active") {
+    const found = gw.get(this.ctx.storage.sql, guild, id);
+    if (!found || found.state !== state) return null;
+    gw.remove(this.ctx.storage.sql, id);
+    return found;
+  }
+  async gwStart(guild: string, id: string): Promise<string | null> {
+    const why = await gw.start(this.env, this.ctx.storage.sql, guild, id);
+    const g = gw.get(this.ctx.storage.sql, guild, id);
+    if (!why && g) await this.wakeBy(g.ends_at * 1000);
+    return why;
   }
 
   async startBulk(guild: string, role: string, botsOnly: boolean, channel: string): Promise<boolean> {
@@ -171,6 +212,7 @@ export class Gateway extends DurableObject<Env> {
       await this.status("connected", "resumed");
     } else if (t === "MESSAGE_CREATE") {
       if (d.guild_id && !d.author.bot && !d.webhook_id && (d.type === 0 || d.type === 19)) {
+        gw.countMessage(this.ctx.storage.sql, d.guild_id, d.author.id); // for giveaway requirements
         let work = xp.addMessage(this.ctx.storage.sql, d.guild_id, d.author.id, d.channel_id);
         if (/^b!\S/i.test(d.content ?? "")) {
           const message: PrefixMessage = {

@@ -48,6 +48,7 @@ globalThis.fetch = (async (url: string, init: any) => {
   if (path.startsWith("/users/")) return Response.json({ id: "123456789012345678", username: "bluzor.", avatar: null });
   if (path === "/guilds/g") return Response.json({ name: "Test Server", owner_id: "owner", roles: [{ id: "g", position: 0, permissions: String(1n << 31n) }, { id: "mod", position: 5, permissions: String(1n << 40n) }, { id: "low", position: 1, permissions: "0" }, { id: "bot", position: 9, permissions: "0" }, { id: "22222222222222222", position: 2, permissions: "0" }] });
   if (path === "/guilds/g/members/app") return Response.json({ roles: ["bot"] });
+  if (init.method === "POST" && path.endsWith("/messages")) return Response.json({ id: "msg1" });
   if (path === "/channels/p") return Response.json({ type: 0, permission_overwrites: channelRules });
   if (path === "/guilds/g/auto-moderation/rules" && init.method === "GET") return Response.json([{ id: "old", name: "Guard: spam", creator_id: "app", trigger_type: 3 }, { id: "theirs", name: "x", creator_id: "someone", trigger_type: 1 }]);
   if (path.startsWith("/guilds/g/members?")) return Response.json([{ user: { id: "1" }, roles: [] }, { user: { id: "2", bot: true }, roles: [] }]);
@@ -187,6 +188,96 @@ assert.match(await run("rolebots", [{ name: "role", value: "22222222222222222" }
 await bot.alarm();
 assert.ok(calls.includes("PUT /guilds/g/members/2/roles/22222222222222222") && !calls.includes("PUT /guilds/g/members/1/roles/22222222222222222"));
 assert.match(await say("b!addrole"), /Command: b!addrole/);
+
+// giveaways
+async function interact(type: number, data: any, { user = "me", roles = ["mod"], permissions = String(1n << 3n), message }: any = {}) {
+  const body = JSON.stringify({ type, token: "t", guild_id: "g", channel_id: "c", message, member: { user: { id: user, primary_guild: null }, roles, permissions }, data });
+  const sig = hex(await crypto.subtle.sign("Ed25519", pair.privateKey, new TextEncoder().encode("1" + body)));
+  const pending: Promise<any>[] = [];
+  const res = await worker.fetch(new Request("https://b/", { method: "POST", body, headers: { "x-signature-ed25519": sig, "x-signature-timestamp": "1" } }), env, { waitUntil: (p: any) => pending.push(p) } as any);
+  await Promise.all(pending);
+  return (await res.json()) as any;
+}
+const opts = (o: Record<string, any>) => Object.entries(o).map(([name, value]) => ({ name, value }));
+const gwRun = (sub: string, o: Record<string, any> = {}, who = {}) => interact(2, { name: "gw", options: [{ name: sub, options: opts(o) }] }, who);
+const click = (custom_id: string, extra: any = {}, who: any = {}) => interact(3, { custom_id, ...extra }, who);
+const form = (custom_id: string, values: Record<string, string>, who: any = {}) => interact(5, { custom_id, components: Object.entries(values).map(([id, value]) => ({ components: [{ custom_id: id, value }] })) }, who);
+const text = (r: any) => JSON.stringify(r.data);
+
+assert.match(text(await gwRun("create", { prize: "Nitro", winners: 1, duration: "soon" })), /duration like/);
+assert.match(text(await gwRun("create", { prize: "Nitro", winners: 1, duration: "1h" }, { permissions: "0", roles: [] })), /host role/);
+assert.match(text(await gwRun("create", { prize: "Nitro", winners: 1, duration: "1h", winner_role: "mod" })), /moderation or admin/);
+const made = await gwRun("create", { prize: "Nitro", winners: 1, duration: "31d", daily_messages: 5, bypass_role: "mod", winner_role: "low", dm_winner: "on" });
+assert.match(made.data.content, /click "Start"/);
+assert.match(made.data.embeds[0].description, /Duration: \*\*31 days/);
+const gid = made.data.components[0].components[1].custom_id.split(":")[2];
+assert.match(text(await click(`gw:start:${gid}`, {}, { user: "other" })), /Only the person/);
+const onPreview = { message: { id: "prev", flags: 0 } };
+const panel = { message: { id: "panel", flags: 64 } };
+const menu = await click(`gw:edit:${gid}`, {}, onPreview);
+assert.equal(menu.data.flags, 64);
+assert.equal(menu.data.components.length, 2);
+assert.equal((await click(`gw:menu:${gid}:a`, { values: ["winners"] }, panel)).type, 9);
+assert.match(text(await form(`gw:set:${gid}:winners`, { v: "1" }, panel)), /Updated/);
+assert.ok(calls.includes("PATCH /channels/c/messages/prev"));
+assert.equal((await click(`gw:custom:${gid}`, {}, onPreview)).type, 9);
+assert.match(text(await form(`gw:customform:${gid}`, { title: "Big one", text: "Go!", color: "#ff0000", content: "" }, onPreview)), /Big one/);
+assert.match(text(await form(`gw:claimform:${gid}`, { v: "1h" }, onPreview)), /Claim Time: \*\*1 hour/);
+assert.equal((await click(`gw:start:${gid}`, {}, onPreview)).type, 6);
+await new Promise((r) => setTimeout(r, 900));
+assert.ok(calls.includes("DELETE /webhooks/app/t/messages/@original"));
+const posted = sentOut.findLast((m) => m.path === "/channels/c/messages")!;
+assert.equal(posted.payload.components[0].components[1].label, "Participants");
+
+const victim = { user: "victim", roles: ["low"], permissions: "0" };
+assert.match(text(await click(`gw:enter:${gid}`, {}, victim)), /need 5 messages/);
+assert.match(text(await gwRun("blacklist", { user: "victim" })), /can't win or enter/);
+assert.match(text(await click(`gw:enter:${gid}`, {}, victim)), /not allowed/);
+assert.match(text(await gwRun("blacklist", { user: "victim" })), /off the blacklist/);
+for (let n = 0; n < 5; n++) await gw({ op: 0, s: 5, t: "MESSAGE_CREATE", d: { guild_id: "g", channel_id: "c", type: 0, author: { id: "victim" } } });
+assert.match(text(await click(`gw:enter:${gid}`, {}, victim)), /in with 1 entry/);
+assert.match(text(await click(`gw:people:${gid}:0`, {}, { message: { id: "msg1", flags: 0 } })), /<@victim>/);
+
+const act = (action: string, value = "") => interact(4, { name: "gw", options: [{ name: action, options: [{ name: "giveaway", value, focused: true }] }] });
+assert.equal((await act("delete")).data.choices.length, 1);
+own.exec("UPDATE gw SET ends_at = 1 WHERE state = 'active'");
+await bot.alarm();
+const result = sentOut.findLast((m) => m.path === "/channels/c/messages")!;
+assert.match(result.payload.content, /<@victim>/);
+assert.match(JSON.stringify(result.payload.components), /gw:claim/);
+assert.ok(!calls.includes("PUT /guilds/g/members/victim/roles/low"));
+assert.match(text(await click(`gw:claim:${gid}`, {}, { user: "other" })), /isn't yours/);
+assert.match(text(await click(`gw:claim:${gid}`, {}, victim)), /You claimed/);
+await bot.alarm();
+assert.ok(calls.includes("PUT /guilds/g/members/victim/roles/low"));
+assert.equal((await act("reroll")).data.choices.length, 1);
+await gwRun("reroll", { giveaway: gid });
+await new Promise((r) => setTimeout(r, 50));
+assert.match(edits.at(-1)!, /already won/);
+
+// unclaimed prizes move on
+const second = await gwRun("create", { prize: "Role", winners: 1, duration: "1h" });
+const g2 = second.data.components[0].components[1].custom_id.split(":")[2];
+await form(`gw:claimform:${g2}`, { v: "1m" }, onPreview);
+await click(`gw:start:${g2}`, {}, onPreview);
+await new Promise((r) => setTimeout(r, 900));
+await click(`gw:enter:${g2}`, {}, victim);
+own.exec("UPDATE gw SET ends_at = 1 WHERE state = 'active'");
+await bot.alarm();
+own.exec("UPDATE won SET claim_by = 1 WHERE claimed = 0");
+await bot.alarm();
+assert.match(JSON.stringify(sentOut.findLast((m) => m.path === "/channels/c/messages")!.payload), /didn't claim/);
+
+// b! giveaways and gifs
+assert.match(await say("b!gw create 1h 2 Two words"), /permission or a giveaway host role/);
+assert.match(text(await interact(2, { name: "gw", options: [{ name: "host", options: [{ name: "role", options: opts({ role: "mod" }) }] }] })), /can now host/);
+assert.match(await say("b!gw create 1h 2 Two words"), /Two words/);
+assert.match(await say("b!gw"), /b!gw create/);
+assert.match(await say("b!gw blacklists"), /Nothing is blacklisted/);
+assert.match(text(await interact(2, { name: "gif" }, { permissions: "0" })), /Only moderators/);
+await interact(2, { name: "gif" });
+await new Promise((r) => setTimeout(r, 800));
+assert.match(JSON.stringify(sentOut.at(-1).payload), /cataas/);
 
 socket.listeners.close({ code: 4014 });
 await new Promise((r) => setImmediate(r));

@@ -6,7 +6,7 @@ const usage = (path: string, options: Opt[]) =>
 
 export function helpMenu(command: Command): Result {
   const subs = command.options.filter((o) => o.type === 1);
-  const uses = subs.length ? subs.map((s) => usage(`${command.name} ${s.name}`, s.options!)) : [usage(command.name, command.options)];
+  const uses = command.usage ? command.usage.map((u) => `b!${u}`) : subs.length ? subs.map((s) => usage(`${command.name} ${s.name}`, s.options!)) : [usage(command.name, command.options)];
   return {
     kind: "plain",
     author: { name: "Help Menu" },
@@ -20,7 +20,7 @@ export function helpMenu(command: Command): Result {
 export const commandList = (): Result => ({
   kind: "plain",
   author: { name: "Help Menu" },
-  text: ["Moderation", "Roles", "Leveling", "General"]
+  text: ["Moderation", "Roles", "Leveling", "Giveaways", "General"]
     .map((m) => `**${m}**\n${catalog.filter((c) => c.module === m).map((c) => `\`b!${c.name}\` ${c.description}`).join("\n")}`)
     .join("\n\n"),
 });

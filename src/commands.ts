@@ -3,10 +3,12 @@ const reason = { type: 3, name: "reason", description: "Why", max_length: 400 };
 const int = (name: string, description: string, min: number, max: number) => ({ type: 4, name, description, required: true, min_value: min, max_value: max });
 const roleOpt = (name: string, description: string) => ({ type: 8, name, description, required: true });
 const sub = (name: string, description: string, options: Opt[] = []) => ({ type: 1, name, description, options });
+const onOff = (name: string, description: string) => ({ type: 3, name, description, choices: ["on", "off"].map((c) => ({ name: c, value: c })) });
+const giveawayOpt = { type: 3, name: "giveaway", description: "Start typing to see the list", required: true, autocomplete: true };
 const textChannel = (required: boolean) => ({ type: 7, name: "channel", description: "Text channel", required, channel_types: [0] });
 
 export interface Opt { type: number; name: string; description: string; required?: boolean; options?: Opt[]; [key: string]: unknown }
-export interface Command { name: string; description: string; module: string; example: string; options: Opt[] }
+export interface Command { name: string; description: string; module: string; example: string; options: Opt[]; usage?: string[] }
 
 const cmd = (module: string, name: string, description: string, example: string, options: Opt[] = []): Command =>
   ({ module, name, description, example, options });
@@ -54,6 +56,36 @@ export const catalog: Command[] = [
     sub("remove", "Remove a level's role", [int("level", "Level", 1, 200)]),
     sub("list", "Show level roles"),
   ]),
+  {
+    ...cmd("Giveaways", "gw", "Runs giveaways.", "create 2h 1 Nitro", [
+      sub("create", "Set up a giveaway and preview it", [
+        { type: 3, name: "prize", description: "What can be won", required: true, max_length: 200 },
+        int("winners", "How many winners", 1, 20),
+        { type: 3, name: "duration", description: "Like 10m, 2h, 3d or 1d12h", required: true, max_length: 20 },
+        { ...textChannel(false), channel_types: [0, 5] },
+        onOff("role_entries", "Give some roles extra entries"),
+        { type: 6, name: "host", description: "Who is hosting (default: you)" },
+        { type: 8, name: "required_role", description: "Role needed to enter" },
+        { type: 8, name: "bypass_role", description: "Role that skips the requirements" },
+        { type: 8, name: "winner_role", description: "Role given to winners" },
+        onOff("require_server_tag", "Entrants must wear this server's tag"),
+        { type: 11, name: "thumbnail", description: "Small picture on the giveaway" },
+        onOff("dm_winner", "DM the winners"),
+        onOff("dm_hoster", "DM you when it ends"),
+        { type: 4, name: "daily_messages", description: "Messages needed today to enter", min_value: 1, max_value: 1000 },
+      ]),
+      sub("delete", "Delete an active giveaway", [giveawayOpt]),
+      sub("reroll", "Pick new winners for an ended giveaway", [giveawayOpt, { type: 4, name: "winners", description: "How many new winners (default 1)", min_value: 1, max_value: 20 }]),
+      sub("blacklist", "Ban or unban a user or role from giveaways", [
+        { type: 6, name: "user", description: "User" }, { type: 8, name: "role", description: "Role" },
+      ]),
+      sub("blacklists", "Show the giveaway blacklist"),
+      { type: 2, name: "host", description: "Who can host giveaways", options: [sub("role", "Add or remove a host role", [roleOpt("role", "Role")])] },
+    ]),
+    // b! takes these in a different order from the slash command.
+    usage: ["gw create [#channel] <duration> <winners> <prize>", "gw delete <id>", "gw reroll <id> [winners]", "gw host role <role>", "gw blacklist <user or role>", "gw blacklists"],
+  },
+  cmd("General", "gif", "Sends a random funny GIF (moderators).", ""),
   cmd("General", "help", "Lists the commands, or explains one.", "warnings", [{ type: 3, name: "command", description: "Command name" }]),
 ];
 

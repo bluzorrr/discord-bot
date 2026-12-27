@@ -7,6 +7,7 @@ export interface Env {
   DISCORD_APPLICATION_ID: string;
   DISCORD_PUBLIC_KEY: string;
   OWNER_ID?: string;
+  GIPHY_API_KEY?: string;
   SELF: { run(message: PrefixMessage): Promise<void> };
 }
 
@@ -27,7 +28,7 @@ export const avatarUrl = (u: User) =>
     ? `https://cdn.discordapp.com/avatars/${u.id}/${u.avatar}.png?size=128`
     : `https://cdn.discordapp.com/embed/avatars/${Number((BigInt(u.id) >> 22n) % 6n)}.png`;
 
-export interface Option { name: string; value?: any; options?: Option[] }
+export interface Option { name: string; value?: any; options?: Option[]; focused?: boolean }
 export interface Interaction {
   type: number;
   token: string;
@@ -35,8 +36,14 @@ export interface Interaction {
   channel_id?: string;
   /** Set for b! commands, which are answered with ordinary channel messages. */
   prefix?: { messageId: string };
-  member?: { user: { id: string }; roles: string[]; permissions: string };
-  data?: { name: string; custom_id?: string; options?: Option[]; resolved?: { users?: Record<string, User> } };
+  member?: { user: { id: string; primary_guild?: { identity_guild_id: string | null; identity_enabled: boolean | null } | null }; roles: string[]; permissions: string };
+  /** The message whose button or menu was used. */
+  message?: { id: string; flags?: number };
+  data?: {
+    name: string; custom_id?: string; options?: Option[]; values?: string[];
+    components?: { components: { custom_id: string; value: string }[] }[];
+    resolved?: { users?: Record<string, User>; roles?: Record<string, { name: string }>; attachments?: Record<string, { url: string; content_type?: string }> };
+  };
 }
 
 export const optionMap = (options: Option[] = []): Record<string, any> =>
@@ -92,6 +99,7 @@ export interface Result {
   footer?: string;
   timestamp?: string;
   file?: { name: string; data: Uint8Array };
+  image?: string;
   components?: unknown[];
 }
 
@@ -110,6 +118,7 @@ export const embeds = (r: Result) => [
     ...(r.footer && { footer: { text: r.footer } }),
     ...(r.timestamp && { timestamp: r.timestamp }),
     ...(r.file && { image: { url: `attachment://${r.file.name}` } }),
+    ...(r.image && { image: { url: r.image } }),
   },
   ...(r.recent ? [{ description: `${STYLES.notice.emoji}**Actions on this user in the last 24 hours**\n${r.recent}`.slice(0, 1900), color: STYLES.notice.color }] : []),
 ];
