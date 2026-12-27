@@ -4,12 +4,14 @@ import { type Env, type Interaction, type Result, defer, reply, isOwner, no, PER
 const MODERATOR = PERM.KICK | PERM.BAN | PERM.MANAGE_GUILD | PERM.MANAGE_MESSAGES | PERM.MODERATE | (1n << 3n);
 
 async function randomGif(env: Env): Promise<Result> {
-  const key = env.GIPHY_API_KEY?.trim();
+  const key = env.KLIPY_API_KEY?.trim();
   if (key) {
-    const res = await fetch(`https://api.giphy.com/v1/gifs/random?api_key=${encodeURIComponent(key)}&tag=funny&rating=pg`);
-    const url = res.ok ? ((await res.json()) as { data?: { images?: { original?: { url?: string } } } }).data?.images?.original?.url : undefined;
-    if (url) return { kind: "plain", text: "", image: url, footer: "Powered by GIPHY" };
-    console.error(`GIPHY answered ${res.status}`);
+    // KLIPY answers in the same shape the old Tenor API did.
+    const res = await fetch(`https://api.klipy.com/v2/search?q=funny&limit=50&contentfilter=medium&media_filter=gif&random=true&key=${encodeURIComponent(key)}`);
+    const found = res.ok ? ((await res.json().catch(() => ({}))) as { results?: { media_formats?: { gif?: { url?: string } } }[] }).results ?? [] : [];
+    const urls = found.map((g) => g.media_formats?.gif?.url).filter((u): u is string => !!u);
+    if (urls.length) return { kind: "plain", text: "", image: urls[Math.floor(Math.random() * urls.length)], footer: "Powered by KLIPY" };
+    console.error(`KLIPY answered ${res.status} with no GIFs`);
   }
   // Needs no key: a random cat GIF. The number stops Discord reusing an old one.
   return { kind: "plain", text: "", image: `https://cataas.com/cat/gif?n=${crypto.randomUUID()}` };

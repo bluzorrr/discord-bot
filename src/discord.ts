@@ -7,7 +7,7 @@ export interface Env {
   DISCORD_APPLICATION_ID: string;
   DISCORD_PUBLIC_KEY: string;
   OWNER_ID?: string;
-  GIPHY_API_KEY?: string;
+  KLIPY_API_KEY?: string;
   SELF: { run(message: PrefixMessage): Promise<void> };
 }
 
