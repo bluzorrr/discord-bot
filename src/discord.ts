@@ -9,6 +9,7 @@ export interface Env {
   OWNER_ID?: string;
   ROBLOX_CLIENT_ID?: string;
   ROBLOX_CLIENT_SECRET?: string;
+  ROBLOX_REDIRECT?: string;
   VERSION?: { id: string };
   KLIPY_API_KEY?: string;
   SELF: { run(message: PrefixMessage): Promise<void> };

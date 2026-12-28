@@ -48,7 +48,7 @@ export async function verifyCommand(env: Env, ctx: ExecutionContext, i: Interact
   await env.DB.prepare("DELETE FROM verify_states WHERE expires < ? OR (guild_id = ? AND user_id = ?)").bind(now(), guild, user).run();
   await env.DB.prepare("INSERT INTO verify_states (state, guild_id, user_id, expires) VALUES (?, ?, ?, ?)").bind(state, guild, user, now() + 600).run();
   const url = `${ROBLOX}/authorize?${new URLSearchParams({
-    client_id: env.ROBLOX_CLIENT_ID.trim(), redirect_uri: `${origin}/roblox/callback`, scope: "openid profile", response_type: "code", state,
+    client_id: env.ROBLOX_CLIENT_ID.trim(), redirect_uri: env.ROBLOX_REDIRECT ?? `${origin}/roblox/callback`, scope: "openid profile", response_type: "code", state,
   })}`;
   return quiet(note("Press the button and sign in with Roblox. The link works for 10 minutes and is only for you, so don't share it."),
     [{ type: 1, components: [{ type: 2, style: 5, label: "Sign in with Roblox", url }] }]);

@@ -2,6 +2,10 @@ name = "discord-bot"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
 
+# Where Roblox sends people after sign-in (docs/callback.html on GitHub Pages).
+[vars]
+ROBLOX_REDIRECT = "https://bluzorrr.github.io/discord-bot/callback.html"
+
 [[d1_databases]]
 binding = "DB"
 database_name = "discord-bot"
