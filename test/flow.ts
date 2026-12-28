@@ -220,7 +220,9 @@ async function interact(type: number, data: any, { user = "me", roles = ["mod"],
   const pending: Promise<any>[] = [];
   const res = await worker.fetch(new Request("https://b/", { method: "POST", body, headers: { "x-signature-ed25519": sig, "x-signature-timestamp": "1" } }), env, { waitUntil: (p: any) => pending.push(p) } as any);
   await Promise.all(pending);
-  return (await res.json()) as any;
+  if (!res.headers.get("content-type")?.includes("multipart")) return (await res.json()) as any;
+  const parts = await res.formData();
+  return { ...JSON.parse(parts.get("payload_json") as string), file: (parts.get("files[0]") as Blob).size };
 }
 const opts = (o: Record<string, any>) => Object.entries(o).map(([name, value]) => ({ name, value }));
 const gwRun = (sub: string, o: Record<string, any> = {}, who = {}) => interact(2, { name: "gw", options: [{ name: sub, options: opts(o) }] }, who);
@@ -410,6 +412,13 @@ const quick = await interact(2, { name: "membercount" });
 assert.equal(quick.type, 4);
 assert.doesNotMatch(JSON.stringify(quick), /clurkyLoading/);
 assert.match(await say("b!membercount"), /14/);
+const picture2 = await interact(2, { name: "rank" });
+assert.equal(picture2.type, 4);
+assert.equal(picture2.data.attachments[0].filename, "rank.png");
+assert.ok(picture2.file > 1000);
+const before = sentOut.length;
+await say("b!rank");
+assert.deepEqual(sentOut.slice(before).map((m) => m.payload.attachments?.[0].filename), ["rank.png"]); // no loading message
 env.FAST_MS = "0";
 
 // honeypot

@@ -177,11 +177,15 @@ export function body(r: Result, v2 = r.kind === "plain"): Record<string, any> {
 export function send(env: Env, method: string, path: string, r: Result, v2?: boolean): Promise<unknown> {
   const made = { ...body(r, v2 || r.kind === "plain"), ...(r.file && { attachments: [{ id: 0, filename: r.file.name }] }) };
   const payload = method === "PATCH" ? forEdit(made) : made;
-  if (!r.file) return api(env, method, path, payload);
+  return api(env, method, path, r.file ? upload(payload, r.file) : payload);
+}
+
+/** A message body with its picture, as a multipart upload. */
+function upload(payload: unknown, file: NonNullable<Result["file"]>): FormData {
   const form = new FormData();
   form.append("payload_json", JSON.stringify(payload));
-  form.append("files[0]", new Blob([new Uint8Array(r.file.data)], { type: "image/png" }), r.file.name);
-  return api(env, method, path, form);
+  form.append("files[0]", new Blob([new Uint8Array(file.data)], { type: "image/png" }), file.name);
+  return form;
 }
 
 const message = (result: Result, flags: number) => {
@@ -191,7 +195,7 @@ const message = (result: Result, flags: number) => {
 export const reply = (text: string, kind: Kind = "fail") => message({ kind, text }, 0);
 export const publicReply = (text: string, kind: Kind = "plain") => message({ kind, text }, 0);
 
-const FAST_MS = 1500; // Discord gives 3 seconds for the first answer
+const FAST_MS = 2000; // Discord gives 3 seconds for the first answer
 const SLOW_MS = 25_000; // Workers stop background work after 30 seconds
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -207,8 +211,8 @@ async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
 }
 
 /**
- * Runs a command. A quick result is the answer itself, so there is nothing to edit and nothing to get stuck.
- * A slow one, or one with a picture to upload, shows a loading embed first and replaces it.
+ * Runs a command. A quick result, picture included, is the answer itself, so there is nothing to edit and
+ * nothing to get stuck. Only a slow one shows a loading embed first and replaces it.
  */
 export async function defer(
   env: Env, ctx: ExecutionContext, i: Interaction, work: () => Promise<Result>,
@@ -227,22 +231,30 @@ export async function defer(
   })();
   const fast = Number(env.FAST_MS ?? FAST_MS);
   const early = fast > 0 ? await within(finished, fast) : undefined;
-  if (early && !early.file) {
-    const data = body(early, v2 || early.kind === "plain");
-    return Response.json(button ? { type: 7, data: forEdit(data) } : { type: 4, data });
+  if (early) {
+    if (early.file && i.prefix) {
+      // A b! command has no interaction to answer, so post the picture to the channel.
+      ctx.waitUntil(send(env, "POST", `/channels/${i.channel_id}/messages`, early));
+      return Response.json({});
+    }
+    const data = { ...body(early, v2 || early.kind === "plain"), ...(early.file && { attachments: [{ id: 0, filename: early.file.name }] }) };
+    const payload = button ? { type: 7, data: forEdit(data) } : { type: 4, data };
+    return early.file ? new Response(upload(payload, early.file)) : Response.json(payload);
   }
   // Discord must receive the first response before it can be edited, hence the short wait.
   const shown = i.prefix
     ? api<{ id: string }>(env, "POST", `/channels/${i.channel_id}/messages`, { embeds: embeds({ kind: "loading", text: "Working on it..." }) })
         .then((m) => `/channels/${i.channel_id}/messages/${m.id}`)
-    : wait(600).then(() => `/webhooks/${env.DISCORD_APPLICATION_ID}/${i.token}/messages/@original`);
+    : wait(1200).then(() => `/webhooks/${env.DISCORD_APPLICATION_ID}/${i.token}/messages/@original`);
   ctx.waitUntil((async () => {
     const result = (await within(finished, SLOW_MS)) ?? no("That took too long. Please try again.");
     const path = await shown;
     // A failed edit would leave the loading embed there for good, so try again.
     for (const pause of [1000, 3000, 0]) {
       try {
-        return void (await send(env, "PATCH", path, result, v2));
+        const edited = (await send(env, "PATCH", path, result, v2)) as { id?: string; embeds?: unknown[]; attachments?: unknown[] };
+        // What Discord says the message now holds, to tell a failed edit from one the app didn't redraw.
+        return console.log(`edited ${edited?.id}: ${edited?.embeds?.length ?? 0} embeds, ${edited?.attachments?.length ?? 0} files`);
       } catch (err) {
         console.error(err);
         if (pause) await wait(pause);
