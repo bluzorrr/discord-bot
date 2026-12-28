@@ -1,3 +1,4 @@
+import { tint } from "./messages.ts";
 import type { Gateway } from "./gateway.ts";
 
 export interface Env {
@@ -206,7 +207,7 @@ export function defer(
         ? "Discord refused that. Give my role the permission, and move it above the member's roles."
         : "Something went wrong. Please try again.");
     }
-    await send(env, "PATCH", await shown, result, !!((i.message?.flags ?? 0) & V2) && button);
+    await send(env, "PATCH", await shown, await tint(env, i.guild_id, result), !!((i.message?.flags ?? 0) & V2) && button);
   })());
   if (button) return Response.json({ type: 6 }); // keep the current page until the new one is ready
   return message({ kind: "loading", text: "Working on it..." }, 0);

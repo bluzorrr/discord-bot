@@ -3,11 +3,15 @@ import { type Env, type User, type PrefixMessage, api, send, avatarUrl } from ".
 import * as xp from "./xp.ts";
 import { createJobs, startJob, runJob } from "./bulk.ts";
 import * as gw from "./gwstore.ts";
+import { greet, type Greeting } from "./messages.ts";
 import { levelUpCard, leaderboardCard, rankCard, type Entry, type Rank } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
 const MESSAGES = 1 << 9; // guild messages
 const CONTENT = 1 << 15; // their text, needed for b! commands; must be switched on in the Developer Portal
+const MEMBERS = 1 << 1; // member joins; must be switched on in the Developer Portal
+// Tried in order: each time Discord refuses a switched-off intent, the next set is used.
+const INTENTS = [MESSAGES | CONTENT | MEMBERS, MESSAGES | CONTENT, MESSAGES | MEMBERS, MESSAGES];
 const FATAL = [4004, 4010, 4011, 4012, 4013, 4014];
 const TICK = 30_000;
 
@@ -27,6 +31,7 @@ export class Gateway extends DurableObject<Env> {
     xp.createTables(this.ctx.storage.sql);
     createJobs(this.ctx.storage.sql);
     gw.createGiveawayTables(this.ctx.storage.sql);
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS greets (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, kind TEXT, user TEXT, at INTEGER)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS commands (id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT, at INTEGER)");
   }
 
@@ -34,8 +39,8 @@ export class Gateway extends DurableObject<Env> {
   async ensure(retryContent = false, version?: string): Promise<void> {
     // Holding the Discord connection can keep this object on old code after a deploy, so restart it.
     if (version && this.env.VERSION && version !== this.env.VERSION.id) this.ctx.abort("new version deployed");
-    if (retryContent && (await this.ctx.storage.get("noContent"))) {
-      await this.ctx.storage.delete(["noContent", "session", "seq", "resumeUrl", "retryAt"]);
+    if (retryContent && (await this.ctx.storage.get("step"))) {
+      await this.ctx.storage.delete(["step", "noContent", "session", "seq", "resumeUrl", "retryAt"]);
       this.seq = null;
       this.drop();
       await this.ctx.storage.setAlarm(Date.now() + 1000);
@@ -49,6 +54,7 @@ export class Gateway extends DurableObject<Env> {
     if (!this.ws && Date.now() >= retryAt) await this.open().catch((err) => this.status("error", String(err)));
     if (this.seq !== null && this.seq !== (await this.ctx.storage.get("seq"))) await this.ctx.storage.put("seq", this.seq);
     await this.runCommands();
+    await this.runGreets();
     await this.flush();
     // Bulk role jobs come back sooner than the normal tick.
     if (await runJob(this.env, this.ctx.storage.sql)) await this.ctx.storage.setAlarm(Date.now() + 10_000);
@@ -100,7 +106,34 @@ export class Gateway extends DurableObject<Env> {
   }
 
   private async intents(): Promise<number> {
-    return (await this.ctx.storage.get("noContent")) ? MESSAGES : MESSAGES | CONTENT;
+    return INTENTS[(await this.ctx.storage.get<number>("step")) ?? 0] ?? MESSAGES;
+  }
+
+  private async offNote(): Promise<string> {
+    const on = await this.intents();
+    const off = [!(on & CONTENT) && "message content", !(on & MEMBERS) && "server members"].filter(Boolean);
+    return off.length ? `ready, ${off.join(" and ")} intent is off` : "ready";
+  }
+
+  /** Whether Discord tells us when someone joins. */
+  async seesJoins(): Promise<boolean> {
+    return !!((await this.intents()) & MEMBERS);
+  }
+
+  private async runGreets(): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const queued = sql.exec("SELECT * FROM greets ORDER BY id LIMIT 4").toArray() as any[];
+    for (const g of queued) {
+      sql.exec("DELETE FROM greets WHERE id = ?", g.id);
+      if (Date.now() - g.at > 600_000) continue;
+      await greet(this.env, g.guild_id, g.kind as Greeting, JSON.parse(g.user)).catch((err) => console.error(err));
+    }
+    if (queued.length === 4) await this.wakeBy(Date.now() + 2000);
+  }
+
+  private async queueGreet(guild: string, kind: Greeting, user: unknown): Promise<void> {
+    this.ctx.storage.sql.exec("INSERT INTO greets (guild_id, kind, user, at) VALUES (?, ?, ?, ?)", guild, kind, JSON.stringify(user), Date.now());
+    await this.wakeBy(Date.now());
   }
 
   private async runCommands(): Promise<void> {
@@ -156,9 +189,10 @@ export class Gateway extends DurableObject<Env> {
   private async onClose(ws: WebSocket, code: number): Promise<void> {
     if (ws !== this.ws) return;
     this.drop();
-    if (code === 4014 && !(await this.ctx.storage.get("noContent"))) {
-      // Message Content Intent is off: carry on without b! commands rather than losing XP too.
-      await this.ctx.storage.put("noContent", true);
+    const step = (await this.ctx.storage.get<number>("step")) ?? 0;
+    if (code === 4014 && step < INTENTS.length - 1) {
+      // An intent is off in the portal: carry on without what it powers rather than losing everything.
+      await this.ctx.storage.put("step", step + 1);
       await this.ctx.storage.delete(["session", "seq", "resumeUrl"]);
       this.seq = null;
     } else if (FATAL.includes(code)) {
@@ -209,9 +243,14 @@ export class Gateway extends DurableObject<Env> {
       this.drop();
     } else if (t === "READY") {
       await this.ctx.storage.put({ session: d.session_id, resumeUrl: d.resume_gateway_url });
-      await this.status("connected", (await this.ctx.storage.get("noContent")) ? "ready, message content intent is off" : "ready");
+      await this.status("connected", await this.offNote());
     } else if (t === "RESUMED") {
       await this.status("connected", "resumed");
+    } else if (t === "GUILD_MEMBER_ADD") {
+      if (!d.user.bot) await this.queueGreet(d.guild_id, "greet", d.user);
+    } else if (t === "MESSAGE_CREATE" && d.type >= 8 && d.type <= 11) {
+      // Discord's own "someone boosted the server" notices.
+      if (d.guild_id) await this.queueGreet(d.guild_id, "boost", d.author);
     } else if (t === "MESSAGE_CREATE") {
       if (d.guild_id && !d.author.bot && !d.webhook_id && (d.type === 0 || d.type === 19)) {
         gw.countMessage(this.ctx.storage.sql, d.guild_id, d.author.id); // for giveaway requirements

@@ -7,6 +7,7 @@ import { levelingCommand } from "./leveling.ts";
 import { access } from "./access.ts";
 import { giveawayCommand } from "./giveaway.ts";
 import { gifCommand } from "./gif.ts";
+import { messageCommand, tint, MESSAGE_COMMANDS } from "./messages.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
 
 /** Reads the words of a message into command options. Returns null if something needed is missing or wrong. */
@@ -80,7 +81,7 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   const { permissions, allowed } = await access(env, message);
   if (!allowed) return;
   const channel = `/channels/${message.channel_id}/messages`;
-  const answer = async (result: Result) => void (await send(env, "POST", channel, result));
+  const answer = async (result: Result) => void (await send(env, "POST", channel, await tint(env, message.guild_id, result)));
 
   if (command.module === "Verification" || name === "imagelink") {
     return answer(no(name === "imagelink" ? "Use `/imagelink` and attach your image." : `Use \`/${name}\` for this, so that only you see the answer.`));
@@ -91,9 +92,18 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
     return answer(found ? helpMenu(found) : commandList());
   }
 
+  // These use boxes, menus and autocomplete, which only slash commands have.
+  if (["embed", "set", "test", "reset"].includes(name)) return answer(no(`Use \`/${name}\` for this one.`));
+
   let options: Option[] | null;
   if (name === "gw") {
     options = parseGiveaway(words);
+  } else if (name === "send") {
+    // Keep the text as typed, line breaks included.
+    let text = message.content.slice(2).trim().slice(name.length).trim();
+    const target = text.match(/^<#(\d{17,20})>\s*/);
+    if (target) text = text.slice(target[0].length);
+    options = text ? [{ name: "message", value: text.slice(0, 2000) }, ...(target ? [{ name: "channel", value: target[1] }] : [])] : null;
   } else if (name === "createrole") {
     // The name can have spaces; a colour may follow it.
     const color = words.length > 1 && /^#[0-9a-f]{6}$/i.test(words.at(-1)!) ? words.pop() : undefined;
@@ -129,6 +139,7 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
     const response = name === "gw" ? await giveawayCommand(env, ctx, i)
       : name === "gif" ? gifCommand(env, ctx, i)
       : INFO_COMMANDS.includes(name) ? infoCommand(env, ctx, i)
+      : MESSAGE_COMMANDS.includes(name) ? await messageCommand(env, ctx, i)
       : isModCommand(name) ? moderationCommand(env, ctx, i) : await levelingCommand(env, ctx, i);
     // With nothing left running, the response itself is the answer. Otherwise it is only the loading notice.
     if (!pending.length) {

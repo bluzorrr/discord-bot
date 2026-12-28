@@ -6,6 +6,7 @@ import { commands } from "./commands.ts";
 import { verifyCommand, signIn, VERIFY_COMMANDS, robloxCallback, robloxConfirm, homePage, privacyPage, termsPage } from "./verify.ts";
 import { giveawayCommand, giveawayComponent, giveawayAutocomplete } from "./giveaway.ts";
 import { gifCommand } from "./gif.ts";
+import { messageCommand, embedComponent, embedAutocomplete, greetingForm, MESSAGE_COMMANDS } from "./messages.ts";
 import { imageLinkCommand } from "./imagelink.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
@@ -49,9 +50,11 @@ export default {
     if (i.type === 1) return Response.json({ type: 1 });
     if (!i.guild_id || !i.member) return reply("Use this inside a server.");
 
-    if (i.type === 4) return giveawayAutocomplete(env, i);
+    if (i.type === 4) return i.data!.name === "gw" ? giveawayAutocomplete(env, i) : embedAutocomplete(env, i);
     // Buttons, menus and forms.
     if (i.type === 3 || i.type === 5) {
+      if (i.data!.custom_id?.startsWith("em:")) return embedComponent(env, i);
+      if (i.data!.custom_id?.startsWith("msg:")) return greetingForm(env, i);
       if (i.data!.custom_id === "verify:start") return signIn(env, i, url.origin);
       if (i.data!.custom_id?.startsWith("gw:")) return giveawayComponent(env, ctx, i);
       if (i.data!.custom_id?.startsWith("warns:")) return warningsButton(env, ctx, i);
@@ -62,6 +65,7 @@ export default {
     const name = i.data!.name;
     if (name === "gw") return giveawayCommand(env, ctx, i);
     if (name === "gif") return gifCommand(env, ctx, i);
+    if (MESSAGE_COMMANDS.includes(name)) return messageCommand(env, ctx, i);
     if (name === "imagelink") return imageLinkCommand(env, ctx, i);
     if (VERIFY_COMMANDS.includes(name)) return verifyCommand(env, ctx, i, url.origin);
     if (INFO_COMMANDS.includes(name)) return infoCommand(env, ctx, i);

@@ -5,6 +5,7 @@ const roleOpt = (name: string, description: string) => ({ type: 8, name, descrip
 const sub = (name: string, description: string, options: Opt[] = []) => ({ type: 1, name, description, options });
 const onOff = (name: string, description: string) => ({ type: 3, name, description, choices: ["on", "off"].map((c) => ({ name: c, value: c })) });
 const giveawayOpt = { type: 3, name: "giveaway", description: "Start typing to see the list", required: true, autocomplete: true };
+const embedName = { type: 3, name: "name", description: "Embed name", required: true, autocomplete: true };
 const textChannel = (required: boolean) => ({ type: 7, name: "channel", description: "Text channel", required, channel_types: [0] });
 
 export interface Opt { type: number; name: string; description: string; required?: boolean; options?: Opt[]; [key: string]: unknown }
@@ -97,6 +98,32 @@ export const catalog: Command[] = [
   cmd("Verification", "verify", "Link your Roblox account.", ""),
   cmd("Verification", "unverify", "Unlink your Roblox account.", ""),
   cmd("Verification", "verifysetup", "Choose what verified members get.", "", [roleOpt("role", "Role for verified members"), onOff("nickname", "Set their Roblox name as nickname (default on)"), { ...textChannel(false), description: "Post the verification message here", channel_types: [0, 5] }]),
+  cmd("Messages", "embed", "Makes and edits your own embeds.", "create welcome", [
+    sub("create", "Make a new embed", [{ type: 3, name: "name", description: "A short name, without spaces", required: true, max_length: 32 }]),
+    sub("show", "Preview an embed", [embedName]),
+    sub("list", "List your embeds"),
+    sub("delete", "Delete an embed", [embedName]),
+    { type: 2, name: "edit", description: "Change an embed", options: [
+      sub("all", "Preview and edit everything in one place", [embedName]),
+      ...["title", "description", "author", "footer", "color", "thumbnail", "image"].map((f) => sub(f, `Edit the embed ${f}`, [embedName])),
+      sub("timestamp", "Show the time on the embed", [embedName, { ...onOff("state", "On or off"), required: true }]),
+    ] },
+  ]),
+  cmd("Messages", "set", "Sets up welcome and boost messages, and my colour.", "greet channel #welcome", [
+    ...(["greet", "boost"] as const).map((kind) => ({ type: 2, name: kind, description: kind === "greet" ? "Welcome messages" : "Boost messages", options: [
+      sub("channel", `Where ${kind === "greet" ? "welcome" : "boost"} messages go`, [textChannel(true)]),
+      sub("message", `What ${kind === "greet" ? "welcome" : "boost"} messages say`, [{ type: 3, name: "message", description: "Leave empty to write it in a box", max_length: 2000 }]),
+    ] })),
+    { type: 2, name: "custom", description: "Customize me", options: [sub("embedcolor", "Colour of my command responses", [{ type: 3, name: "color", description: "Hex like #ff0000, or reset", required: true, max_length: 7 }])] },
+  ]),
+  cmd("Messages", "test", "Sends a test welcome or boost message.", "greet", [sub("greet", "Test the welcome message"), sub("boost", "Test the boost message")]),
+  cmd("Messages", "reset", "Deletes all of the server's embeds.", "server embeds", [{ type: 2, name: "server", description: "This server", options: [sub("embeds", "Delete every custom embed")] }]),
+  cmd("Messages", "send", "Sends a message as the bot.", "#general Hello", [
+    { type: 3, name: "message", description: "What to say", max_length: 2000 },
+    { ...embedName, name: "embed", description: "A saved embed to attach", required: false },
+    { ...textChannel(false), channel_types: [0, 5] },
+  ]),
+  cmd("Messages", "variables", "Shows the variables you can use in messages.", ""),
   cmd("General", "imagelink", "Turns an image into a Discord link.", "", [{ type: 11, name: "file", description: "Image", required: true }]),
   cmd("General", "serverinfo", "Shows information about this server.", ""),
   cmd("General", "membercount", "Shows how many members the server has.", ""),
