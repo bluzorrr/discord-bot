@@ -8,6 +8,9 @@ const random = () => [...crypto.getRandomValues(new Uint8Array(24))].map((b) => 
 interface Config { role_id: string; nickname: number }
 interface Pending { state: string; guild_id: string; user_id: string; expires: number; roblox_id: string | null; roblox_name: string | null; confirm: string | null }
 
+const HELP_URL = "https://bluzorrr.github.io/discord-bot/help.html";
+const SIGN_IN = "Sign in with Roblox";
+
 const config = (env: Env, guild: string) => env.DB.prepare("SELECT role_id, nickname FROM verify_config WHERE guild_id = ?").bind(guild).first<Config>();
 /** Only the person who ran the command sees these, so their sign-in link stays theirs. */
 const quiet = (result: Result, components: unknown[] = []) =>
@@ -30,7 +33,25 @@ export async function verifyCommand(env: Env, ctx: ExecutionContext, i: Interact
     if (!isOwner(env, i) && info.owner_id !== user && role.position >= top) return reply("The role has to be below your highest role.");
     const nickname = o.nickname === "off" ? 0 : 1;
     await env.DB.prepare("INSERT OR REPLACE INTO verify_config (guild_id, role_id, nickname) VALUES (?, ?, ?)").bind(guild, role.id, nickname).run();
-    return reply(`Verified members will get <@&${role.id}>${nickname ? " and their Roblox name as nickname" : ""}. Keep my role above it.`, "success");
+    let posted = "";
+    if (o.channel) {
+      const { name: server } = await api<{ name: string }>(env, "GET", `/guilds/${guild}`);
+      try {
+        await api(env, "POST", `/channels/${o.channel}/messages`, {
+          content: `Welcome to **${server}**. Click the button below to verify with Roblox and gain access to the rest of the server.`,
+          components: [{ type: 1, components: [
+            { type: 2, style: 3, label: SIGN_IN, custom_id: "verify:start" },
+            { type: 2, style: 5, label: "Need help?", url: HELP_URL },
+          ] }],
+          allowed_mentions: { parse: [] },
+        });
+        posted = ` I posted the verification message in <#${o.channel}>.`;
+      } catch (err) {
+        console.error(err);
+        return reply(`The role is saved, but I couldn't post in <#${o.channel}>. Let me view it and send messages there, then run this again.`);
+      }
+    }
+    return reply(`Verified members will get <@&${role.id}>${nickname ? " and their Roblox name as nickname" : ""}. Keep my role above it.${posted}`, "success");
   }
 
   if (name === "unverify") {
@@ -42,16 +63,26 @@ export async function verifyCommand(env: Env, ctx: ExecutionContext, i: Interact
     return quiet(ok("Your Roblox account is unlinked."));
   }
 
-  if (!env.ROBLOX_CLIENT_ID || !env.ROBLOX_CLIENT_SECRET) return quiet(no("Verification isn't set up yet."));
-  if (!(await config(env, guild))) return quiet(no("Verification isn't set up here yet. An admin needs to run `/verifysetup`."));
+  return signIn(env, i, origin);
+}
+
+/** The private reply with a sign-in link, used by /verify and by the button. Plain text, without status emojis. */
+export async function signIn(env: Env, i: Interaction, origin: string): Promise<Response> {
+  const guild = i.guild_id!;
+  const user = i.member!.user.id;
+  const say = (content: string, components: unknown[] = []) =>
+    Response.json({ type: 4, data: { content, components, flags: 64, allowed_mentions: { parse: [] } } });
+
+  if (!env.ROBLOX_CLIENT_ID || !env.ROBLOX_CLIENT_SECRET) return say("Verification isn't set up yet.");
+  if (!(await config(env, guild))) return say("Verification isn't set up here yet. An admin needs to run `/verifysetup`.");
   const state = random();
   await env.DB.prepare("DELETE FROM verify_states WHERE expires < ? OR (guild_id = ? AND user_id = ?)").bind(now(), guild, user).run();
   await env.DB.prepare("INSERT INTO verify_states (state, guild_id, user_id, expires) VALUES (?, ?, ?, ?)").bind(state, guild, user, now() + 600).run();
   const url = `${ROBLOX}/authorize?${new URLSearchParams({
     client_id: env.ROBLOX_CLIENT_ID.trim(), redirect_uri: env.ROBLOX_REDIRECT ?? `${origin}/roblox/callback`, scope: "openid profile", response_type: "code", state,
   })}`;
-  return quiet(note("Press the button and sign in with Roblox. The link works for 10 minutes and is only for you, so don't share it."),
-    [{ type: 1, components: [{ type: 2, style: 5, label: "Sign in with Roblox", url }] }]);
+  return say("Press the button and sign in with Roblox. The link works for 10 minutes and is only for you, so don't share it.",
+    [{ type: 1, components: [{ type: 2, style: 5, label: SIGN_IN, url }] }]);
 }
 
 // --- web pages

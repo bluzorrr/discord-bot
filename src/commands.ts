@@ -88,7 +88,7 @@ export const catalog: Command[] = [
   },
   cmd("Verification", "verify", "Link your Roblox account.", ""),
   cmd("Verification", "unverify", "Unlink your Roblox account.", ""),
-  cmd("Verification", "verifysetup", "Choose what verified members get.", "", [roleOpt("role", "Role for verified members"), onOff("nickname", "Set their Roblox name as nickname (default on)")]),
+  cmd("Verification", "verifysetup", "Choose what verified members get.", "", [roleOpt("role", "Role for verified members"), onOff("nickname", "Set their Roblox name as nickname (default on)"), { ...textChannel(false), description: "Post the verification message here", channel_types: [0, 5] }]),
   cmd("General", "serverinfo", "Shows information about this server.", ""),
   cmd("General", "membercount", "Shows how many members the server has.", ""),
   cmd("General", "gif", "Sends a random funny GIF (moderators).", ""),

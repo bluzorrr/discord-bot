@@ -3,7 +3,7 @@ import { type Env, type Interaction, type PrefixMessage, api, reply, verify } fr
 import { moderationCommand, warningsButton, isModCommand } from "./moderation.ts";
 import { levelingCommand, leaderboardButton, gateway } from "./leveling.ts";
 import { commands } from "./commands.ts";
-import { verifyCommand, VERIFY_COMMANDS, robloxCallback, robloxConfirm, homePage, privacyPage, termsPage } from "./verify.ts";
+import { verifyCommand, signIn, VERIFY_COMMANDS, robloxCallback, robloxConfirm, homePage, privacyPage, termsPage } from "./verify.ts";
 import { giveawayCommand, giveawayComponent, giveawayAutocomplete } from "./giveaway.ts";
 import { gifCommand } from "./gif.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
@@ -51,6 +51,7 @@ export default {
     if (i.type === 4) return giveawayAutocomplete(env, i);
     // Buttons, menus and forms.
     if (i.type === 3 || i.type === 5) {
+      if (i.data!.custom_id === "verify:start") return signIn(env, i, url.origin);
       if (i.data!.custom_id?.startsWith("gw:")) return giveawayComponent(env, ctx, i);
       if (i.data!.custom_id?.startsWith("warns:")) return warningsButton(env, ctx, i);
       if (i.data!.custom_id?.startsWith("lb:")) return leaderboardButton(env, ctx, i);
