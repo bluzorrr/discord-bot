@@ -10,10 +10,11 @@ export interface Custom {
 export type Greeting = "greet" | "boost";
 interface Server { id: string; name: string; icon: string | null; approximate_member_count: number; premium_subscription_count?: number; premium_tier: number; owner_id: string }
 
-export const MESSAGE_COMMANDS = ["embed", "set", "test", "reset", "send", "variables"];
+export const MESSAGE_COMMANDS = ["embed", "set", "disable", "test", "reset", "send", "variables"];
 const MENTION_EVERYONE = 1n << 17n;
 const VIEW_AND_SEND = (1n << 10n) | (1n << 11n); // not PERM: discord.ts imports this file, so it may not be ready yet
 const MAX_EMBEDS = 50;
+const SEND_COOLDOWN = 5 * 60_000;
 
 // --- variables
 
@@ -201,7 +202,7 @@ const moderator = (env: Env, i: Interaction) =>
 export async function messageCommand(env: Env, ctx: ExecutionContext, i: Interaction): Promise<Response> {
   const name = i.data!.name;
   const guild = i.guild_id!;
-  const needsServer = name === "set" || name === "test" || name === "reset";
+  const needsServer = name === "set" || name === "disable" || name === "test" || name === "reset";
   if (name === "send" || name === "variables") {
     if (!moderator(env, i)) return reply("Only moderators can use this.");
   } else if (!has(env, i, needsServer ? PERM.MANAGE_GUILD : PERM.MANAGE_MESSAGES | PERM.MANAGE_GUILD)) {
@@ -233,6 +234,13 @@ export async function messageCommand(env: Env, ctx: ExecutionContext, i: Interac
         : (await gateway(env).seesJoins()) ? "" : "\n**Real joins won't work yet:** turn on Server Members Intent in the Developer Portal, then open `/register`.";
       return ok(`Sent a test ${kind === "greet" ? "welcome" : "boost"} message.${hint}`);
     });
+  }
+  if (name === "disable") {
+    const kind = first.name as Greeting;
+    const label = kind === "greet" ? "Welcome" : "Boost";
+    // Only the channel is cleared, so the written message is still there when it's turned back on.
+    const { meta } = await env.DB.prepare("UPDATE greetings SET channel_id = NULL WHERE guild_id = ? AND kind = ? AND channel_id IS NOT NULL").bind(guild, kind).run();
+    return reply(meta.changes ? `${label} messages are off. Turn them back on with \`/set ${kind} channel\`.` : `${label} messages are already off.`, "success");
   }
   if (name === "set") {
     if (first.name === "custom") {
@@ -323,9 +331,26 @@ function send(env: Env, ctx: ExecutionContext, i: Interaction): Response {
     const made = await compose(env, guild, `${o.message ?? ""}${o.embed ? ` {embed:${String(o.embed).trim()}}` : ""}`, fill);
     if (made.missing.length) return no(`I couldn't show the embed \`${made.missing[0]}\`. Check the name and that it isn't empty.`);
     const everyone = has(env, i, MENTION_EVERYONE);
-    await api(env, "POST", `/channels/${channel}/messages`, {
-      content: made.content, embeds: made.embeds, allowed_mentions: { parse: everyone ? ["everyone", "roles", "users"] : ["users"] },
-    });
+    // Mods wait between sends; admins don't. The time is claimed in one step, so two sends at once can't both pass.
+    const who = [guild, i.member!.user.id];
+    const limited = !has(env, i, 0n), now = Date.now();
+    if (limited) {
+      const { meta } = await env.DB.prepare("INSERT INTO send_cooldowns (guild_id, user_id, at) VALUES (?, ?, ?) ON CONFLICT (guild_id, user_id) DO UPDATE SET at = excluded.at WHERE at <= excluded.at - ?")
+        .bind(...who, now, SEND_COOLDOWN).run();
+      if (!meta.changes) {
+        const last = await env.DB.prepare("SELECT at FROM send_cooldowns WHERE guild_id = ? AND user_id = ?").bind(...who).first<{ at: number }>();
+        return no(`You can use \`/send\` again <t:${Math.ceil(((last?.at ?? now) + SEND_COOLDOWN) / 1000)}:R>.`);
+      }
+    }
+    try {
+      await api(env, "POST", `/channels/${channel}/messages`, {
+        content: made.content, embeds: made.embeds, allowed_mentions: { parse: everyone ? ["everyone", "roles", "users"] : ["users"] },
+      });
+    } catch (err) {
+      // Nothing was sent, so it shouldn't count.
+      if (limited) await env.DB.prepare("DELETE FROM send_cooldowns WHERE guild_id = ? AND user_id = ?").bind(...who).run();
+      throw err;
+    }
     return ok(`Sent to <#${channel}>.`);
   });
 }

@@ -116,6 +116,7 @@ export const catalog: Command[] = [
     ] })),
     { type: 2, name: "custom", description: "Customize me", options: [sub("embedcolor", "Colour of my command responses", [{ type: 3, name: "color", description: "Hex like #ff0000, or reset", required: true, max_length: 7 }])] },
   ]),
+  cmd("Messages", "disable", "Turns off welcome or boost messages.", "greet", [sub("greet", "Stop sending welcome messages"), sub("boost", "Stop sending boost messages")]),
   cmd("Messages", "test", "Sends a test welcome or boost message.", "greet", [sub("greet", "Test the welcome message"), sub("boost", "Test the boost message")]),
   cmd("Messages", "reset", "Deletes all of the server's embeds.", "server embeds", [{ type: 2, name: "server", description: "This server", options: [sub("embeds", "Delete every custom embed")] }]),
   cmd("Messages", "send", "Sends a message as the bot.", "#general Hello", [
