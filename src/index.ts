@@ -6,6 +6,7 @@ import { commands } from "./commands.ts";
 import { verifyCommand, signIn, VERIFY_COMMANDS, robloxCallback, robloxConfirm, homePage, privacyPage, termsPage } from "./verify.ts";
 import { giveawayCommand, giveawayComponent, giveawayAutocomplete } from "./giveaway.ts";
 import { gifCommand } from "./gif.ts";
+import { imageLinkCommand } from "./imagelink.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
 
@@ -61,6 +62,7 @@ export default {
     const name = i.data!.name;
     if (name === "gw") return giveawayCommand(env, ctx, i);
     if (name === "gif") return gifCommand(env, ctx, i);
+    if (name === "imagelink") return imageLinkCommand(env, ctx, i);
     if (VERIFY_COMMANDS.includes(name)) return verifyCommand(env, ctx, i, url.origin);
     if (INFO_COMMANDS.includes(name)) return infoCommand(env, ctx, i);
     if (isModCommand(name)) return moderationCommand(env, ctx, i);

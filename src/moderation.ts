@@ -11,6 +11,7 @@ const PERMISSIONS: Record<string, bigint> = {
   modlog: PERM.MANAGE_GUILD, modstats: PERM.MODERATE, warnexpiry: PERM.MANAGE_GUILD, automod: PERM.MANAGE_GUILD,
   ...Object.fromEntries(ROLE_COMMANDS.map((c) => [c, PERM.MANAGE_ROLES])),
   setnick: PERM.MANAGE_NICKNAMES | PERM.MODERATE,
+  view: PERM.BAN | PERM.KICK | PERM.MODERATE,
   "revert-case": 0n, // checked against the case's own action
 };
 export const isModCommand = (name: string) => name in PERMISSIONS;
@@ -147,6 +148,32 @@ async function revert(env: Env, i: Interaction, id: string): Promise<Result> {
   }
   await env.DB.prepare("DELETE FROM cases WHERE id = ?").bind(id).run();
   return ok(`Case ${id} (${found.action}) reverted and deleted. ${outcome}`);
+}
+
+const ACTIONS: Record<string, string> = {
+  ban: "Ban", unban: "Unban", kick: "Kick", timeout: "Timeout (mute)", untimeout: "Timeout removed", warn: "Warning", clearwarnings: "Warnings cleared",
+};
+
+async function viewCase(env: Env, guild: string, id: string): Promise<Result> {
+  const c = await env.DB.prepare("SELECT * FROM cases WHERE id = ? AND guild_id = ?").bind(id, guild).first<Case>();
+  if (!c) return no(`There is no case ${id.slice(0, 12)}. Reverted cases are deleted.`);
+  const [member, mod] = await Promise.all([api<User>(env, "GET", `/users/${c.user_id}`), api<User>(env, "GET", `/users/${c.mod_id}`)]);
+  const data = c.data ? JSON.parse(c.data) : null;
+  const name = (u: User) => u.username.replaceAll("_", "\\_");
+  const details = [
+    `**When:** <t:${c.created_at}:F> (<t:${c.created_at}:R>)`,
+    ...(c.action === "warn" ? [`**Expires:** ${c.expires_at ? `<t:${c.expires_at}:F> (<t:${c.expires_at}:R>)${c.expires_at <= now() ? ", already expired" : ""}` : "never"}`] : []),
+    ...(c.action === "clearwarnings" && Array.isArray(data) ? [`**Warnings removed:** ${data.length}`] : []),
+    ...(data?.previous ? [`**Earlier timeout ran until:** <t:${Math.floor(Date.parse(data.previous) / 1000)}:f>`] : []),
+  ];
+  return {
+    kind: "plain",
+    title: `Case ${c.id}`,
+    text: `**Action:** ${ACTIONS[c.action] ?? c.action}\n**Member:** <@${c.user_id}> (${name(member)})\n**Moderator:** <@${c.mod_id}> (${name(mod)})`,
+    thumb: avatarUrl(member),
+    blocks: [`**Reason:** ${c.reason.slice(0, 1000)}`, details.join("\n")],
+    footer: `User ID: ${c.user_id}`,
+  };
 }
 
 const PAGE = 5;
@@ -286,6 +313,8 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
         const result = await automod(env, guild, o.state === "on", o.swearing !== "allow");
         return result.kind === "success" ? finish(result) : result;
       }
+      case "createrole":
+      case "deleterole":
       case "addrole":
       case "delrole":
       case "moverole":
@@ -294,6 +323,8 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
         const result = await roleCommand(env, i);
         return result.kind === "fail" ? result : finish(result);
       }
+      case "view":
+        return viewCase(env, guild, String(optionMap(i.data!.options![0].options).case_id).trim().toLowerCase());
       case "warnings":
         return warningsPage(env, guild, user, 0);
       case "modstats":

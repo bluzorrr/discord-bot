@@ -46,7 +46,7 @@ export interface Interaction {
   data?: {
     name: string; custom_id?: string; options?: Option[]; values?: string[];
     components?: { components: { custom_id: string; value: string }[] }[];
-    resolved?: { users?: Record<string, User>; roles?: Record<string, { name: string }>; attachments?: Record<string, { url: string; content_type?: string }> };
+    resolved?: { users?: Record<string, User>; roles?: Record<string, { name: string }>; attachments?: Record<string, { url: string; content_type?: string; size?: number }> };
   };
 }
 

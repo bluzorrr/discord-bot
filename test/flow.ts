@@ -58,6 +58,8 @@ globalThis.fetch = (async (url: string, init: any) => {
   if (path.startsWith("/users/")) return Response.json({ id: "123456789012345678", username: "bluzor.", avatar: null });
   if (path === "/guilds/g") return Response.json({ name: "Test Server", owner_id: "owner", roles: [{ id: "g", position: 0, permissions: String(1n << 31n) }, { id: "mod", position: 5, permissions: String(1n << 40n) }, { id: "low", position: 1, permissions: "0" }, { id: "bot", position: 9, permissions: "0" }, { id: "22222222222222222", position: 2, permissions: "0" }] });
   if (path === "/guilds/g/members/app") return Response.json({ roles: ["bot"] });
+  if (path === "/guilds/g/roles" && init.method === "POST") return Response.json({ id: "33333333333333333" });
+  if (path.startsWith("/webhooks") && init.body instanceof FormData) return Response.json({ attachments: [{ url: "https://cdn.discordapp.com/attachments/1/2/image.png?ex=1" }] });
   if (init.method === "POST" && path.endsWith("/messages")) return Response.json({ id: "msg1" });
   if (path === "/guilds/g?with_counts=true") return Response.json({ id: "1583459955586105447", name: "Test Server", icon: "abc", owner_id: "owner", roles: [{}], approximate_member_count: 14, premium_tier: 1, premium_subscription_count: 2 });
   if (path === "/guilds/g/channels") return Response.json([{ type: 0 }, { type: 0 }, { type: 2 }, { type: 4 }]);
@@ -339,6 +341,33 @@ assert.ok(calls.includes("PUT /guilds/g/members/victim/roles/low"));
 assert.equal((await post(secret)).status, 400);
 assert.match(text(await slash("unverify", {}, member)), /unlinked/);
 assert.match(await say("b!verify", []), /\/verify/);
+
+// case lookup, role creation and image links
+const caseId = d1.prepare("SELECT id FROM cases WHERE action='ban' ORDER BY rowid DESC").get()?.id as string | undefined
+  ?? (await run("ban", u("victim"))).match(/Case: (\w{8})/)![1];
+const view = (id: string, who = {}) => interact(2, { name: "view", options: [{ name: "case", options: opts({ case_id: id }) }] }, who);
+assert.match(text(await view(caseId, { permissions: "0" })), /permission/);
+await view(caseId);
+assert.match(read(sentOut.at(-1).payload), new RegExp(`Case ${caseId}[\\s\\S]*Action:\\*\\* Ban[\\s\\S]*Reason`));
+assert.match(await say("b!view case nothing"), /no case nothing/);
+assert.match(await say("b!createrole Cool Kids #ff0000"), /permission/);
+env.OWNER_ID = "me";
+assert.match(await say("b!createrole Cool Kids #ff0000"), /Created/);
+delete env.OWNER_ID;
+const createdRole = sentOut.findLast((m) => m.path === "/guilds/g/roles")!.payload;
+assert.deepEqual([createdRole.name, createdRole.color, createdRole.permissions], ["Cool Kids", 0xff0000, "0"]);
+assert.match(await run("createrole", [{ name: "name", value: "x" }, { name: "color", value: "red" }]), /colour/);
+assert.match(await run("deleterole", [{ name: "role", value: "22222222222222222" }], "0"), /permission/);
+assert.match(await run("deleterole", [{ name: "role", value: "bot" }]), /above your highest/);
+assert.match(await run("deleterole", [{ name: "role", value: "22222222222222222" }]), /Deleted the role/);
+assert.ok(calls.includes("DELETE /guilds/g/roles/22222222222222222"));
+const picture = (content_type: string) => ({ name: "imagelink", options: opts({ file: "f" }), resolved: { attachments: { f: { url: "https://cdn.discordapp.com/ephemeral/x", content_type, size: 100 } } } });
+assert.match(text(await interact(2, picture("text/plain"))), /PNG, JPG/);
+assert.match(text(await interact(2, picture("image/png"), { permissions: "0" })), /Attach Files/);
+await interact(2, picture("image/png"));
+await new Promise((r) => setTimeout(r, 100));
+assert.match(sentOut.at(-1).payload.content, /copy the link[\s\S]*attachments\/1\/2\/image\.png/);
+assert.match(await say("b!imagelink"), /attach your image/);
 
 // b! giveaways and gifs
 assert.match(await say("b!gw create 1h 2 Two words"), /permission or a giveaway host role/);

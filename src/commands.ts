@@ -30,12 +30,20 @@ export const catalog: Command[] = [
   cmd("Moderation", "lock", "Stops members talking in this channel.", "", [reason]),
   cmd("Moderation", "unlock", "Lets members talk in this channel again.", "", [reason]),
   cmd("Moderation", "revert-case", "Undoes a moderation case and deletes it.", "02d4f3d5", [{ type: 3, name: "case_id", description: "Case ID", required: true, max_length: 12 }]),
+  cmd("Moderation", "view", "Looks things up, such as a moderation case.", "case 02d4f3d5", [sub("case", "Show what a moderation case was", [{ type: 3, name: "case_id", description: "Case ID", required: true, max_length: 12 }])]),
   cmd("Moderation", "modlog", "Chooses where moderation actions are logged.", "#mod-log", [textChannel(true)]),
   cmd("Moderation", "warnexpiry", "Sets how many days warnings last. 0 means forever.", "30", [int("days", "Days (0 = never expire)", 0, 365)]),
   cmd("Moderation", "automod", "Turns the built-in AutoMod protection on or off.", "on block", [
     { type: 3, name: "state", description: "On or off", required: true, choices: ["on", "off"].map((c) => ({ name: c, value: c })) },
     { type: 3, name: "swearing", description: "Swearing at other people (default: block)", choices: ["allow", "block"].map((c) => ({ name: c, value: c })) },
   ]),
+  cmd("Roles", "createrole", "Makes a new role with no permissions.", "Members #3fbfbb", [
+    { type: 3, name: "name", description: "Role name", required: true, max_length: 100 },
+    { type: 3, name: "color", description: "Hex colour, like #3fbfbb", max_length: 7 },
+    onOff("hoist", "Show its members separately"),
+    onOff("mentionable", "Let anyone mention it"),
+  ]),
+  cmd("Roles", "deleterole", "Deletes a role from the server.", "@Role", [roleOpt("role", "Role")]),
   cmd("Roles", "addrole", "Gives a member a role.", "@User @Role", [user(), roleOpt("role", "Role")]),
   cmd("Roles", "delrole", "Removes a role from a member.", "@User @Role", [user(), roleOpt("role", "Role")]),
   cmd("Roles", "moverole", "Moves a role above or below another role.", "@Role above @Other", [
@@ -89,6 +97,7 @@ export const catalog: Command[] = [
   cmd("Verification", "verify", "Link your Roblox account.", ""),
   cmd("Verification", "unverify", "Unlink your Roblox account.", ""),
   cmd("Verification", "verifysetup", "Choose what verified members get.", "", [roleOpt("role", "Role for verified members"), onOff("nickname", "Set their Roblox name as nickname (default on)"), { ...textChannel(false), description: "Post the verification message here", channel_types: [0, 5] }]),
+  cmd("General", "imagelink", "Turns an image into a Discord link.", "", [{ type: 11, name: "file", description: "Image", required: true }]),
   cmd("General", "serverinfo", "Shows information about this server.", ""),
   cmd("General", "membercount", "Shows how many members the server has.", ""),
   cmd("General", "gif", "Sends a random funny GIF (moderators).", ""),

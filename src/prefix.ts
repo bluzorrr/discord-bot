@@ -82,8 +82,8 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   const channel = `/channels/${message.channel_id}/messages`;
   const answer = async (result: Result) => void (await send(env, "POST", channel, result));
 
-  if (command.module === "Verification") {
-    return answer(no(`Use \`/${name}\` for this, so that only you see the answer.`));
+  if (command.module === "Verification" || name === "imagelink") {
+    return answer(no(name === "imagelink" ? "Use `/imagelink` and attach your image." : `Use \`/${name}\` for this, so that only you see the answer.`));
   }
 
   if (name === "help") {
@@ -94,6 +94,10 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   let options: Option[] | null;
   if (name === "gw") {
     options = parseGiveaway(words);
+  } else if (name === "createrole") {
+    // The name can have spaces; a colour may follow it.
+    const color = words.length > 1 && /^#[0-9a-f]{6}$/i.test(words.at(-1)!) ? words.pop() : undefined;
+    options = words.length ? [{ name: "name", value: words.join(" ").slice(0, 100) }, ...(color ? [{ name: "color", value: color }] : [])] : null;
   } else if (command.options[0]?.type === 1) {
     const sub = command.options.find((o) => o.name === words[0]?.toLowerCase());
     const inner = sub && parseArgs(sub.options!, words.slice(1));
