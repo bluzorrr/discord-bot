@@ -1,7 +1,7 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { type Env, type Interaction, type PrefixMessage, api, reply, verify } from "./discord.ts";
 import { moderationCommand, warningsButton, isModCommand } from "./moderation.ts";
-import { levelingCommand, leaderboardButton, gateway } from "./leveling.ts";
+import { levelingCommand, leaderboardButton, xpButton, gateway } from "./leveling.ts";
 import { commands } from "./commands.ts";
 import { verifyCommand, signIn, VERIFY_COMMANDS, robloxCallback, robloxConfirm, homePage, privacyPage, termsPage } from "./verify.ts";
 import { giveawayCommand, giveawayComponent, giveawayAutocomplete } from "./giveaway.ts";
@@ -60,6 +60,7 @@ export default {
       if (i.data!.custom_id === "verify:start") return signIn(env, i, url.origin);
       if (i.data!.custom_id?.startsWith("gw:")) return giveawayComponent(env, ctx, i);
       if (i.data!.custom_id?.startsWith("warns:")) return warningsButton(env, ctx, i);
+      if (i.data!.custom_id?.startsWith("xp:")) return xpButton(env, i);
       if (i.data!.custom_id?.startsWith("lb:")) return leaderboardButton(env, ctx, i);
       return reply("That button belongs to an old version of the bot.");
     }
@@ -73,7 +74,7 @@ export default {
     if (VERIFY_COMMANDS.includes(name)) return verifyCommand(env, ctx, i, url.origin);
     if (INFO_COMMANDS.includes(name)) return infoCommand(env, ctx, i);
     if (isModCommand(name)) return moderationCommand(env, ctx, i);
-    if (["rank", "leaderboard", "levels", "levelrole"].includes(name)) return levelingCommand(env, ctx, i);
+    if (["rank", "leaderboard", "levels", "levelrole", "xp"].includes(name)) return levelingCommand(env, ctx, i);
     return reply("Unknown command.");
   },
 

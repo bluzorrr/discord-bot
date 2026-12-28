@@ -5,7 +5,8 @@ const usage = (path: string, options: Opt[]) =>
   [`b!${path}`, ...options.map((o) => (o.required ? `<${o.name}>` : `[${o.name}]`))].join(" ");
 
 export function helpMenu(command: Command): Result {
-  const subs = command.options.filter((o) => o.type === 1);
+  // Grouped subcommands are listed as "group name".
+  const subs = command.options.flatMap((o) => (o.type === 1 ? [o] : o.type === 2 ? o.options!.map((s) => ({ ...s, name: `${o.name} ${s.name}` })) : []));
   const uses = command.usage ? command.usage.map((u) => `b!${u}`) : subs.length ? subs.map((s) => usage(`${command.name} ${s.name}`, s.options!)) : [usage(command.name, command.options)];
   return {
     kind: "plain",

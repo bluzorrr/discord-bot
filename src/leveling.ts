@@ -1,5 +1,5 @@
-import { levelFor } from "./xp.ts";
-import { type Env, type Interaction, api, defer, reply, has, ok, no, pager, avatarUrl, type Result, type User, optionMap, PERM, DANGEROUS } from "./discord.ts";
+import { levelFor, xpAt } from "./xp.ts";
+import { type Env, type Interaction, api, defer, reply, has, ok, no, note, embeds, pager, avatarUrl, type Result, type User, optionMap, PERM, DANGEROUS } from "./discord.ts";
 
 export const gateway = (env: Env) => env.GATEWAY.get(env.GATEWAY.idFromName("main"));
 
@@ -18,6 +18,8 @@ export async function levelingCommand(env: Env, ctx: ExecutionContext, i: Intera
   }
   if (name === "leaderboard") return defer(env, ctx, i, () => leaderboardPage(env, guild, 0));
 
+  if (name === "xp") return xpCommand(env, ctx, i);
+
   if (!has(env, i, PERM.MANAGE_GUILD)) return reply("You need the Manage Server permission.");
   const sub = i.data!.options![0];
   const o = optionMap(sub.options);
@@ -29,9 +31,6 @@ export async function levelingCommand(env: Env, ctx: ExecutionContext, i: Intera
     case "levels channel":
       await bot.configure(guild, { channel: o.channel ?? null });
       return reply(o.channel ? `Level-ups will be posted in <#${o.channel}>.` : "Level-ups will be posted where the member is chatting.", "success");
-    case "levels setxp":
-      await bot.setXp(guild, o.user, o.amount);
-      return reply(`<@${o.user}> now has ${o.amount} XP.`, "success");
     case "levelrole list": {
       const list = await bot.rewards(guild);
       return reply(list.length ? list.map((r) => `Level ${r.level}: <@&${r.role_id}>`).join("\n") : "No level roles yet.", "plain");
@@ -50,6 +49,67 @@ export async function levelingCommand(env: Env, ctx: ExecutionContext, i: Intera
         return ok(`Members reaching level ${o.level} will get <@&${o.role}>. Keep my role above it.`);
       });
   }
+}
+
+const ADMINS_ONLY = "Only administrators can use this.";
+
+/** Gives the level roles a member has now earned, and takes back the ones they no longer have. */
+async function syncRoles(env: Env, guild: string, user: string, level: number): Promise<string> {
+  const rewards = await gateway(env).rewards(guild);
+  if (!rewards.length) return "";
+  try {
+    const { roles } = await api<{ roles: string[] }>(env, "GET", `/guilds/${guild}/members/${user}`);
+    for (const r of rewards) {
+      const due = level >= r.level;
+      if (due !== roles.includes(r.role_id)) await api(env, due ? "PUT" : "DELETE", `/guilds/${guild}/members/${user}/roles/${r.role_id}`);
+    }
+    return "";
+  } catch (err) {
+    console.error(err);
+    return "\nI couldn't update their level roles.";
+  }
+}
+
+async function xpCommand(env: Env, ctx: ExecutionContext, i: Interaction): Promise<Response> {
+  if (!has(env, i, 0n)) return reply(ADMINS_ONLY); // has() always lets administrators through
+  const guild = i.guild_id!;
+  const first = i.data!.options![0];
+  if (first.name === "reset") {
+    // It can't be undone, so ask first. Only the person who asked can confirm.
+    const by = i.member!.user.id;
+    return Response.json({ type: 4, data: {
+      embeds: embeds(note("This wipes **everyone's** XP in this server and can't be undone. Are you sure?")),
+      components: [{ type: 1, components: [
+        { type: 2, style: 4, label: "Reset all XP", custom_id: `xp:reset:${by}` },
+        { type: 2, style: 2, label: "Cancel", custom_id: `xp:cancel:${by}` },
+      ] }],
+    } });
+  }
+  const sub = first.name === "set" ? first.options![0] : first;
+  const o = optionMap(sub.options);
+  return defer(env, ctx, i, async () => {
+    const bot = gateway(env);
+    let total: number;
+    if (first.name === "set") {
+      total = xpAt(o.level);
+      await bot.setXp(guild, o.user, total);
+    } else {
+      total = await bot.changeXp(guild, o.user, first.name === "add" ? o.amount : -o.amount);
+    }
+    const { level } = levelFor(total);
+    return ok(`<@${o.user}> is now level **${level}** with ${total} XP.${await syncRoles(env, guild, o.user, level)}`);
+  });
+}
+
+/** The confirm and cancel buttons of /xp reset server. */
+export async function xpButton(env: Env, i: Interaction): Promise<Response> {
+  const [, action, by] = i.data!.custom_id!.split(":");
+  if (i.member!.user.id !== by || !has(env, i, 0n)) {
+    return Response.json({ type: 4, data: { embeds: embeds(no("Only the admin who asked can use these.")), flags: 64 } });
+  }
+  if (action === "reset") await gateway(env).resetXp(i.guild_id!);
+  const result = action === "reset" ? ok("Everyone's XP has been reset.") : note("Nothing was reset.");
+  return Response.json({ type: 7, data: { embeds: embeds(result), components: [] } });
 }
 
 export async function leaderboardPage(env: Env, guild: string, page: number): Promise<Result> {

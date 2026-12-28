@@ -109,9 +109,14 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
     const color = words.length > 1 && /^#[0-9a-f]{6}$/i.test(words.at(-1)!) ? words.pop() : undefined;
     options = words.length ? [{ name: "name", value: words.join(" ").slice(0, 100) }, ...(color ? [{ name: "color", value: color }] : [])] : null;
   } else if (command.options[0]?.type === 1) {
-    const sub = command.options.find((o) => o.name === words[0]?.toLowerCase());
-    const inner = sub && parseArgs(sub.options!, words.slice(1));
-    options = sub && inner ? [{ name: sub.name, options: inner }] : null;
+    // A subcommand, or a group followed by its subcommand.
+    let sub = command.options.find((o) => o.name === words[0]?.toLowerCase());
+    let used = 1;
+    const group = sub?.type === 2 ? sub : undefined;
+    if (group) sub = group.options!.find((o) => o.name === words[used++]?.toLowerCase());
+    const inner = sub && parseArgs(sub.options!, words.slice(used));
+    const picked = sub && inner ? { name: sub.name, options: inner } : null;
+    options = picked && (group ? [{ name: group.name, options: [picked] }] : [picked]);
   } else {
     options = parseArgs(command.options, words);
   }

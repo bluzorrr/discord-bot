@@ -457,6 +457,29 @@ await wait();
 assert.equal(trapped().length, 0);
 botPerms.value = "0";
 
+// xp commands: admins only, set by level, reset asks first
+const xpRun = (opts2: any[], who = {}) => cmdRun("xp", opts2, who);
+const member2 = "123456789012345690";
+const total = () => (own.prepare("SELECT xp FROM xp WHERE guild_id='g' AND user_id=?").get(member2) as any)?.xp;
+assert.match(text(await xpRun(one("add", { user: member2, amount: 50 }), { permissions: String(1n << 5n) })), /Only administrators/);
+await xpRun(two("set", "level", { user: member2, level: 3 })); await wait();
+assert.equal(total(), 475);
+assert.match(read(sentOut.at(-1).payload), /level \*\*3\*\*/);
+await xpRun(one("add", { user: member2, amount: 25 })); await wait();
+assert.equal(total(), 500);
+await xpRun(one("remove", { user: member2, amount: 9999 })); await wait();
+assert.equal(total(), 0);
+env.OWNER_ID = "me";
+assert.match(await say("b!xp set level <@" + member2 + "> 2"), /level \*\*2\*\*/);
+assert.match(await say("b!xp"), /b!xp set level <user> <level>/);
+delete env.OWNER_ID;
+const ask = await xpRun(two("reset", "server"));
+assert.match(JSON.stringify(ask), /xp:reset:me/);
+assert.match(text(await click("xp:reset:me", {}, { user: "other" })), /Only the admin/);
+assert.equal(total(), 255);
+assert.match(text(await click("xp:reset:me")), /has been reset/);
+assert.equal(total(), undefined);
+
 // case lookup, role creation and image links
 const caseId = d1.prepare("SELECT id FROM cases WHERE action='ban' ORDER BY rowid DESC").get()?.id as string | undefined
   ?? (await run("ban", u("victim"))).match(/Case: (\w{8})/)![1];

@@ -334,6 +334,8 @@ export class Gateway extends DurableObject<Env> {
   async selfTest() { return (await levelUpCard("https://cdn.discordapp.com/embed/avatars/0.png", 1, 2)).length; }
   rewards(guild: string) { return xp.rewards(this.ctx.storage.sql, guild); }
   setXp(guild: string, user: string, amount: number) { xp.setXp(this.ctx.storage.sql, guild, user, amount); }
+  changeXp(guild: string, user: string, by: number) { return xp.changeXp(this.ctx.storage.sql, guild, user, by); }
+  resetXp(guild: string) { xp.resetXp(this.ctx.storage.sql, guild); }
   configure(guild: string, change: { enabled?: boolean; channel?: string | null }) { xp.configure(this.ctx.storage.sql, guild, change); }
   setReward(guild: string, level: number, role: string | null) { xp.setReward(this.ctx.storage.sql, guild, level, role); }
 }

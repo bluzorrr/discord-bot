@@ -9,6 +9,13 @@ export function levelFor(xp: number): { level: number; into: number; need: numbe
   return { level, into: xp, need: xpForNext(level) };
 }
 
+/** The total XP at which a level begins. */
+export function xpAt(level: number): number {
+  let total = 0;
+  for (let l = 0; l < level; l++) total += xpForNext(l);
+  return total;
+}
+
 export function createTables(sql: Sql): void {
   sql.exec("CREATE TABLE IF NOT EXISTS xp (guild_id TEXT, user_id TEXT, xp INTEGER NOT NULL, last INTEGER NOT NULL, PRIMARY KEY (guild_id, user_id))");
   sql.exec("CREATE INDEX IF NOT EXISTS xp_rank ON xp (guild_id, xp DESC)");
@@ -51,6 +58,20 @@ export function leaderboard(sql: Sql, guild: string, offset = 0, limit = 5): { r
 
 export function setXp(sql: Sql, guild: string, user: string, xp: number): void {
   sql.exec("INSERT INTO xp VALUES (?, ?, ?, 0) ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = excluded.xp", guild, user, xp);
+}
+
+/** Adds to (or takes from) a member's XP, never going below zero. */
+export function changeXp(sql: Sql, guild: string, user: string, by: number): number {
+  const before: number = sql.exec("SELECT xp FROM xp WHERE guild_id = ? AND user_id = ?", guild, user).toArray()[0]?.xp ?? 0;
+  const after = Math.min(Math.max(before + by, 0), 100_000_000);
+  setXp(sql, guild, user, after);
+  return after;
+}
+
+/** Wipes everyone's XP. Settings and level roles stay. */
+export function resetXp(sql: Sql, guild: string): void {
+  sql.exec("DELETE FROM xp WHERE guild_id = ?", guild);
+  sql.exec("DELETE FROM pending WHERE guild_id = ?", guild);
 }
 
 export function configure(sql: Sql, guild: string, change: { enabled?: boolean; channel?: string | null }): void {

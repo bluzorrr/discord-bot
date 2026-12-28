@@ -56,10 +56,15 @@ export const catalog: Command[] = [
   cmd("Roles", "rolebots", "Gives a role to every bot.", "@Role", [roleOpt("role", "Role")]),
   cmd("Leveling", "rank", "Shows a member's level.", "@User", [user(false)]),
   cmd("Leveling", "leaderboard", "Shows the members with the most XP.", ""),
-  cmd("Leveling", "levels", "Leveling settings.", "setxp @User 500", [
+  cmd("Leveling", "levels", "Leveling settings.", "on", [
     sub("on", "Turn leveling on"), sub("off", "Turn leveling off"),
     sub("channel", "Where level-ups are posted (empty: same channel)", [textChannel(false)]),
-    sub("setxp", "Set a member's XP", [user(), int("amount", "Total XP", 0, 10_000_000)]),
+  ]),
+  cmd("Leveling", "xp", "Changes members' XP (admins).", "set level @User 5", [
+    sub("add", "Give a member XP", [user(), int("amount", "How much XP", 1, 10_000_000)]),
+    sub("remove", "Take XP from a member", [user(), int("amount", "How much XP", 1, 10_000_000)]),
+    { type: 2, name: "set", description: "Set a member's level", options: [sub("level", "Put a member at a level", [user(), int("level", "Level", 0, 200)])] },
+    { type: 2, name: "reset", description: "Reset XP", options: [sub("server", "Wipe everyone's XP in this server")] },
   ]),
   cmd("Leveling", "levelrole", "Roles given at levels.", "add 5 @Regular", [
     sub("add", "Give a role at a level", [int("level", "Level", 1, 200), { type: 8, name: "role", description: "Role", required: true }]),
