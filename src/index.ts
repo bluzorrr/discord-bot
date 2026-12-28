@@ -10,6 +10,7 @@ import { messageCommand, embedComponent, embedAutocomplete, greetingForm, MESSAG
 import { imageLinkCommand } from "./imagelink.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
+import { roleMenuSetup, roleMenuPick } from "./rolemenu.ts";
 import { honeypotCommand, honeypotForm } from "./honeypot.ts";
 
 export { Gateway } from "./gateway.ts";
@@ -55,7 +56,9 @@ export default {
     // Buttons, menus and forms.
     if (i.type === 3 || i.type === 5) {
       if (i.data!.custom_id === "hp:setup") return honeypotForm(env, ctx, i);
-      if (i.data!.custom_id?.startsWith("em:")) return embedComponent(env, i);
+      if (i.data!.custom_id?.startsWith("rr:")) return roleMenuPick(env, ctx, i);
+      if (i.data!.custom_id?.startsWith("rm:") || i.data!.custom_id?.startsWith("em:menu:")) return roleMenuSetup(env, ctx, i);
+      if (i.data!.custom_id?.startsWith("em:")) return embedComponent(env, ctx, i);
       if (i.data!.custom_id?.startsWith("msg:")) return greetingForm(env, i);
       if (i.data!.custom_id === "verify:start") return signIn(env, i, url.origin);
       if (i.data!.custom_id?.startsWith("gw:")) return giveawayComponent(env, ctx, i);

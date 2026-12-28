@@ -2,10 +2,12 @@
 import { type Env, type Interaction, type Option, type Result, type User, api, avatarUrl, embeds, defer, reply, has, ok, no, note, optionMap, PERM } from "./discord.ts";
 import { channelPermissions } from "./access.ts";
 import { gateway } from "./leveling.ts";
+import { menuRows, type Menu } from "./rolemenu.ts";
 
 export interface Custom {
   title?: string; description?: string; color?: number; author?: { name?: string; icon?: string };
   footer?: { text?: string; icon?: string }; image?: string; thumbnail?: string; timestamp?: boolean;
+  menu?: Menu;
 }
 export type Greeting = "greet" | "boost";
 interface Server { id: string; name: string; icon: string | null; approximate_member_count: number; premium_subscription_count?: number; premium_tier: number; owner_id: string }
@@ -70,7 +72,7 @@ export async function load(env: Env, guild: string, name: string): Promise<Custo
   const row = await env.DB.prepare("SELECT data FROM embeds WHERE guild_id = ? AND name = ?").bind(guild, name.toLowerCase()).first<{ data: string }>();
   return row ? (JSON.parse(row.data) as Custom) : null;
 }
-const save = (env: Env, guild: string, name: string, data: Custom) =>
+export const save = (env: Env, guild: string, name: string, data: Custom) =>
   env.DB.prepare("INSERT OR REPLACE INTO embeds (guild_id, name, data) VALUES (?, ?, ?)").bind(guild, name, JSON.stringify(data)).run();
 const names = async (env: Env, guild: string) =>
   (await env.DB.prepare("SELECT name FROM embeds WHERE guild_id = ? ORDER BY name").bind(guild).all<{ name: string }>()).results.map((r) => r.name);
@@ -83,12 +85,35 @@ export async function compose(env: Env, guild: string, message: string, fill: (t
   const rest = message.replace(/\{embed:([\w-]+)\}/gi, (_, name) => (wanted.push(name), ""));
   const found: object[] = [];
   const missing: string[] = [];
+  const used: { name: string; data: Custom }[] = [];
   for (const name of wanted.slice(0, 3)) {
     const data = await load(env, guild, name);
     const made = data && render(data, fill);
-    if (made) found.push(made); else missing.push(name);
+    if (made) (found.push(made), used.push({ name, data: data! })); else missing.push(name);
   }
-  return { content: fill(rest).trim().slice(0, 2000), embeds: found, missing };
+  return { content: fill(rest).trim().slice(0, 2000), embeds: found, missing, components: menuRows(used), names: used.map((u) => u.name.toLowerCase()) };
+}
+
+/** Brings messages already sent with /send up to date after their embed changes. */
+export async function refreshPosts(env: Env, guild: string, name: string): Promise<void> {
+  try {
+    const { results } = await env.DB.prepare("SELECT * FROM embed_posts WHERE guild_id = ? AND instr(names, ?) > 0 ORDER BY rowid DESC LIMIT 5")
+      .bind(guild, ` ${name.toLowerCase()} `).all<{ channel_id: string; message_id: string; template: string; user: string }>();
+    if (!results.length) return;
+    const s = await server(env, guild);
+    for (const p of results) {
+      const made = await compose(env, guild, p.template, filler(JSON.parse(p.user) as User, s));
+      if (!made.content && !made.embeds.length) continue;
+      try {
+        await api(env, "PATCH", `/channels/${p.channel_id}/messages/${p.message_id}`, { content: made.content, embeds: made.embeds, components: made.components, allowed_mentions: { parse: [] } });
+      } catch (err) {
+        console.error(err);
+        if (String(err).includes(": 404 ")) await env.DB.prepare("DELETE FROM embed_posts WHERE message_id = ?").bind(p.message_id).run();
+      }
+    }
+  } catch (err) {
+    console.error(err);
+  }
 }
 
 /** Sends the welcome or boost message. Returns why it couldn't, or null. */
@@ -100,7 +125,7 @@ export async function greet(env: Env, guild: string, kind: Greeting, user: User)
   if (!made.content && !made.embeds.length) return "That message comes out empty. Check the embed name and that the embed has something in it.";
   try {
     await api(env, "POST", `/channels/${set.channel_id}/messages`, {
-      content: made.content, embeds: made.embeds, allowed_mentions: { parse: ["roles"], users: [user.id] },
+      content: made.content, embeds: made.embeds, components: made.components, allowed_mentions: { parse: ["roles"], users: [user.id] },
     });
   } catch (err) {
     console.error(err);
@@ -125,6 +150,7 @@ async function editor(env: Env, i: Interaction, name: string, data: Custom, type
     components: [
       row(...FIELDS.slice(0, 5).map((f) => button(2, capital(f), `em:${f}:${name}`))),
       row(button(2, "Thumbnail", `em:thumbnail:${name}`), button(2, "Image", `em:image:${name}`), button(2, `Timestamp: ${data.timestamp ? "on" : "off"}`, `em:timestamp:${name}`)),
+      row(button(1, "Role menu", `em:menu:${name}`)),
     ],
     allowed_mentions: { parse: [] },
   } });
@@ -146,7 +172,7 @@ function form(name: string, field: Field, data: Custom): Response {
 }
 
 /** Buttons and forms whose IDs start with em: */
-export async function embedComponent(env: Env, i: Interaction): Promise<Response> {
+export async function embedComponent(env: Env, ctx: ExecutionContext, i: Interaction): Promise<Response> {
   const [, action, name, field] = i.data!.custom_id!.split(":");
   const guild = i.guild_id!;
   const quiet = (result: Result) => Response.json({ type: 4, data: { embeds: embeds(result), flags: 64 } });
@@ -183,6 +209,7 @@ export async function embedComponent(env: Env, i: Interaction): Promise<Response
     }
   }
   await save(env, guild, name, data);
+  ctx.waitUntil(refreshPosts(env, guild, name));
   return editor(env, i, name, data, i.message ? 7 : 4);
 }
 
@@ -295,7 +322,7 @@ export async function messageCommand(env: Env, ctx: ExecutionContext, i: Interac
   }
   if (first.name === "show") {
     const made = render(data, filler(await api<User>(env, "GET", `/users/${i.member!.user.id}`), await server(env, guild)));
-    return made ? Response.json({ type: 4, data: { embeds: [made], allowed_mentions: { parse: [] } } }) : reply("That embed is empty.");
+    return made ? Response.json({ type: 4, data: { embeds: [made], components: menuRows([{ name: embed, data }]), allowed_mentions: { parse: [] } } }) : reply("That embed is empty.");
   }
   if (sub.name === "all") return editor(env, i, embed, data, 4);
   if (sub.name === "timestamp") {
@@ -343,9 +370,15 @@ function send(env: Env, ctx: ExecutionContext, i: Interaction): Response | Promi
       }
     }
     try {
-      await api(env, "POST", `/channels/${channel}/messages`, {
-        content: made.content, embeds: made.embeds, allowed_mentions: { parse: everyone ? ["everyone", "roles", "users"] : ["users"] },
+      const sent = await api<{ id: string }>(env, "POST", `/channels/${channel}/messages`, {
+        content: made.content, embeds: made.embeds, components: made.components, allowed_mentions: { parse: everyone ? ["everyone", "roles", "users"] : ["users"] },
       });
+      // Remembered so that editing the embed later updates this message too.
+      if (made.names.length) {
+        const { id, username, avatar } = await api<User>(env, "GET", `/users/${i.member!.user.id}`);
+        await env.DB.prepare("INSERT OR REPLACE INTO embed_posts (guild_id, channel_id, message_id, names, template, user) VALUES (?, ?, ?, ?, ?, ?)")
+          .bind(guild, channel, sent.id, ` ${made.names.join(" ")} `, `${o.message ?? ""}${o.embed ? ` {embed:${String(o.embed).trim()}}` : ""}`, JSON.stringify({ id, username, avatar })).run();
+      }
     } catch (err) {
       // Nothing was sent, so it shouldn't count.
       if (limited) await env.DB.prepare("DELETE FROM send_cooldowns WHERE guild_id = ? AND user_id = ?").bind(...who).run();

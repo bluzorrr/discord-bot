@@ -57,7 +57,7 @@ globalThis.fetch = (async (url: string, init: any) => {
   }
   if (path === "/users/@me/channels") return Response.json({ id: "dm" });
   if (path.startsWith("/users/")) return Response.json({ id: "123456789012345678", username: "bluzor.", avatar: null });
-  if (path === "/guilds/g") return Response.json({ name: "Test Server", owner_id: "owner", roles: [{ id: "g", position: 0, permissions: String(1n << 31n) }, { id: "mod", position: 5, permissions: String(1n << 40n) }, { id: "low", position: 1, permissions: "0" }, { id: "bot", position: 9, permissions: botPerms.value }, { id: "22222222222222222", position: 2, permissions: "0" }] });
+  if (path === "/guilds/g") return Response.json({ name: "Test Server", owner_id: "owner", roles: [{ id: "g", name: "role g", position: 0, permissions: String(1n << 31n) }, { id: "mod", name: "role mod", position: 5, permissions: String(1n << 40n) }, { id: "low", name: "role low", position: 1, permissions: "0" }, { id: "bot", name: "role bot", position: 9, permissions: botPerms.value }, { id: "22222222222222222", name: "role 22222222222222222", position: 2, permissions: "0" }] });
   if (path === "/guilds/g/members/app") return Response.json({ roles: ["bot"] });
   if (path === "/guilds/g/roles" && init.method === "POST") return Response.json({ id: "33333333333333333" });
   if (path.startsWith("/webhooks") && init.body instanceof FormData) return Response.json({ attachments: [{ url: "https://cdn.discordapp.com/attachments/1/2/image.png?ex=1" }] });
@@ -488,6 +488,38 @@ assert.match(text(await click("xp:reset:me", {}, { user: "other" })), /Only the 
 assert.equal(total(), 255);
 assert.match(text(await click("xp:reset:me")), /has been reset/);
 assert.equal(total(), undefined);
+
+// role menus: set up in the embed editor, sent with /send, used by members
+botPerms.value = String(1n << 28n);
+const low = "22222222222222222";
+await cmdRun("embed", one("create", { name: "colors" }));
+await form("em:save:colors:description", { v: "Pick a colour" });
+assert.match(text(await click("em:menu:colors", {}, { permissions: "0" })), /Manage Roles/);
+assert.match(text(await click("em:menu:colors")), /No roles yet/);
+env.OWNER_ID = "me";
+const chosen = await click("rm:roles:colors", { values: [low, "mod", "low"] });
+assert.match(chosen.data.content, /Left out:[\s\S]*mod>: it has moderation/);
+const item = await click("rm:pick:colors", { values: [low] });
+assert.equal(item.type, 9);
+assert.match((await form(`rm:item:colors:${low}`, { label: "Blue", description: "Calm", emoji: "nope" })).data.content, /emoji didn't work/);
+await form(`rm:item:colors:${low}`, { label: "Blue", description: "Calm", emoji: "🔵" });
+await cmdRun("send", [{ name: "embed", value: "colors" }, { name: "channel", value: "p" }]);
+await wait();
+const menuPost = sentOut.findLast((m) => m.path === "/channels/p/messages")!.payload;
+const dropdown = menuPost.components[0].components[0];
+assert.equal(dropdown.placeholder, "Make a selection");
+assert.equal(dropdown.options.find((o: any) => o.value === low).label, "Blue");
+await interact(5, { custom_id: "rm:save:colors", components: [{ type: 18, component: { custom_id: "placeholder", value: "Your colour" } }, { type: 18, component: { custom_id: "mode", value: "one" } }] });
+assert.equal(sentOut.findLast((m) => m.path === "/channels/p/messages/msg1")!.payload.components[0].components[0].placeholder, "Your colour");
+delete env.OWNER_ID;
+const before3 = calls.length;
+const answer = await click("rr:colors", { values: [low] }, { user: "victim", roles: ["low"], permissions: "0" });
+assert.equal(answer.type, 7);
+const roleCalls = calls.slice(before3);
+assert.ok(roleCalls.includes(`PUT /guilds/g/members/victim/roles/${low}`));
+assert.ok(roleCalls.includes("DELETE /guilds/g/members/victim/roles/low")); // only one at a time
+assert.match(read(sentOut.at(-1).payload), /Added[\s\S]*Removed/);
+botPerms.value = "0";
 
 // case lookup, role creation and image links
 const caseId = d1.prepare("SELECT id FROM cases WHERE action='ban' ORDER BY rowid DESC").get()?.id as string | undefined
