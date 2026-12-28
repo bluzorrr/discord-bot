@@ -5,7 +5,7 @@ const ATTACH_FILES = 1n << 15n;
 const TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
 const LIMIT = 8 * 1024 * 1024;
 
-export function imageLinkCommand(env: Env, ctx: ExecutionContext, i: Interaction): Response {
+export function imageLinkCommand(env: Env, ctx: ExecutionContext, i: Interaction): Response | Promise<Response> {
   // Posting through the bot must not get around a channel where the member can't post files.
   if (!has(env, i, ATTACH_FILES)) return reply("You need the Attach Files permission in this channel.");
   const file = i.data!.resolved?.attachments?.[optionMap(i.data!.options).file];

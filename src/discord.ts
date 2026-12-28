@@ -8,6 +8,8 @@ export interface Env {
   DISCORD_APPLICATION_ID: string;
   DISCORD_PUBLIC_KEY: string;
   OWNER_ID?: string;
+  /** Tests only: how long a command may take before the loading embed shows. */
+  FAST_MS?: string;
   ROBLOX_CLIENT_ID?: string;
   ROBLOX_CLIENT_SECRET?: string;
   ROBLOX_REDIRECT?: string;
@@ -115,6 +117,8 @@ export interface Result {
   blocks?: string[];
   color?: number;
   components?: unknown[];
+  /** The member a bare message should ping. */
+  ping?: string;
 }
 
 export const ok = (text: string, recent?: string): Result => ({ kind: "success", text, recent });
@@ -164,7 +168,7 @@ export function layout(r: Result): object[] {
 
 /** The body of a message for a result. `v2` forces the V2 look, which a V2 message can never drop. */
 export function body(r: Result, v2 = r.kind === "plain"): Record<string, any> {
-  if (r.kind === "bare") return { content: r.text, embeds: [], components: [], allowed_mentions: { parse: [] } };
+  if (r.kind === "bare") return { content: r.text, embeds: [], components: [], allowed_mentions: { parse: [], ...(r.ping && { users: [r.ping] }) } };
   if (v2) return { flags: V2, components: [...layout(r), ...(r.components ?? [])], allowed_mentions: { parse: [] } };
   return { content: "", embeds: embeds(r), components: r.components ?? [], allowed_mentions: { parse: [] } };
 }
@@ -187,27 +191,63 @@ const message = (result: Result, flags: number) => {
 export const reply = (text: string, kind: Kind = "fail") => message({ kind, text }, 0);
 export const publicReply = (text: string, kind: Kind = "plain") => message({ kind, text }, 0);
 
-/** Show a loading embed now (Discord allows 3 seconds), then replace it with the result. */
-export function defer(
+const FAST_MS = 1500; // Discord gives 3 seconds for the first answer
+const SLOW_MS = 25_000; // Workers stop background work after 30 seconds
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** The answer if it arrives in time, otherwise undefined. */
+async function within<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => (timer = setTimeout(resolve, ms)));
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Runs a command. A quick result is the answer itself, so there is nothing to edit and nothing to get stuck.
+ * A slow one, or one with a picture to upload, shows a loading embed first and replaces it.
+ */
+export async function defer(
   env: Env, ctx: ExecutionContext, i: Interaction, work: () => Promise<Result>,
   { button = false } = {},
-): Response {
+): Promise<Response> {
+  const v2 = !!((i.message?.flags ?? 0) & V2) && button; // a V2 message stays V2
+  const finished = (async () => {
+    try {
+      return await tint(env, i.guild_id, await work());
+    } catch (err) {
+      console.error(err);
+      return no(String(err).includes(": 403 ")
+        ? "Discord refused that. Give my role the permission, and move it above the member's roles."
+        : "Something went wrong. Please try again.");
+    }
+  })();
+  const fast = Number(env.FAST_MS ?? FAST_MS);
+  const early = fast > 0 ? await within(finished, fast) : undefined;
+  if (early && !early.file) {
+    const data = body(early, v2 || early.kind === "plain");
+    return Response.json(button ? { type: 7, data: forEdit(data) } : { type: 4, data });
+  }
   // Discord must receive the first response before it can be edited, hence the short wait.
   const shown = i.prefix
     ? api<{ id: string }>(env, "POST", `/channels/${i.channel_id}/messages`, { embeds: embeds({ kind: "loading", text: "Working on it..." }) })
         .then((m) => `/channels/${i.channel_id}/messages/${m.id}`)
-    : new Promise<string>((resolve) => setTimeout(() => resolve(`/webhooks/${env.DISCORD_APPLICATION_ID}/${i.token}/messages/@original`), 600));
+    : wait(600).then(() => `/webhooks/${env.DISCORD_APPLICATION_ID}/${i.token}/messages/@original`);
   ctx.waitUntil((async () => {
-    let result: Result;
-    try {
-      result = await work();
-    } catch (err) {
-      console.error(err);
-      result = no(String(err).includes(": 403 ")
-        ? "Discord refused that. Give my role the permission, and move it above the member's roles."
-        : "Something went wrong. Please try again.");
+    const result = (await within(finished, SLOW_MS)) ?? no("That took too long. Please try again.");
+    const path = await shown;
+    // A failed edit would leave the loading embed there for good, so try again.
+    for (const pause of [1000, 3000, 0]) {
+      try {
+        return void (await send(env, "PATCH", path, result, v2));
+      } catch (err) {
+        console.error(err);
+        if (pause) await wait(pause);
+      }
     }
-    await send(env, "PATCH", await shown, await tint(env, i.guild_id, result), !!((i.message?.flags ?? 0) & V2) && button);
   })());
   if (button) return Response.json({ type: 6 }); // keep the current page until the new one is ready
   return message({ kind: "loading", text: "Working on it..." }, 0);

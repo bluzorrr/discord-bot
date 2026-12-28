@@ -75,7 +75,7 @@ export async function leaderboardPage(env: Env, guild: string, page: number): Pr
   };
 }
 
-export function leaderboardButton(env: Env, ctx: ExecutionContext, i: Interaction): Response {
+export function leaderboardButton(env: Env, ctx: ExecutionContext, i: Interaction): Response | Promise<Response> {
   const page = Number(i.data!.custom_id!.split(":")[1]);
   return defer(env, ctx, i, () => leaderboardPage(env, i.guild_id!, page), { button: true });
 }

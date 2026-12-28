@@ -316,7 +316,7 @@ export async function greetingForm(env: Env, i: Interaction): Promise<Response> 
   return reply(`${kind === "greet" ? "Welcome" : "Boost"} message saved. Try it with \`/test ${kind}\`.`, "success");
 }
 
-function send(env: Env, ctx: ExecutionContext, i: Interaction): Response {
+function send(env: Env, ctx: ExecutionContext, i: Interaction): Response | Promise<Response> {
   const o = optionMap(i.data!.options);
   const guild = i.guild_id!;
   const channel: string = o.channel ?? i.channel_id!;

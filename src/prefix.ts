@@ -137,10 +137,10 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   const ctx = { waitUntil: (p: Promise<unknown>) => pending.push(p) } as unknown as ExecutionContext;
   try {
     const response = name === "gw" ? await giveawayCommand(env, ctx, i)
-      : name === "gif" ? gifCommand(env, ctx, i)
-      : INFO_COMMANDS.includes(name) ? infoCommand(env, ctx, i)
+      : name === "gif" ? await gifCommand(env, ctx, i)
+      : INFO_COMMANDS.includes(name) ? await infoCommand(env, ctx, i)
       : MESSAGE_COMMANDS.includes(name) ? await messageCommand(env, ctx, i)
-      : isModCommand(name) ? moderationCommand(env, ctx, i) : await levelingCommand(env, ctx, i);
+      : isModCommand(name) ? await moderationCommand(env, ctx, i) : await levelingCommand(env, ctx, i);
     // With nothing left running, the response itself is the answer. Otherwise it is only the loading notice.
     if (!pending.length) {
       const { data } = (await response.json()) as { data: object };

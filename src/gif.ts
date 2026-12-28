@@ -17,7 +17,7 @@ async function randomGif(env: Env): Promise<Result> {
   return { kind: "plain", text: "", image: `https://cataas.com/cat/gif?n=${crypto.randomUUID()}` };
 }
 
-export function gifCommand(env: Env, ctx: ExecutionContext, i: Interaction): Response {
+export function gifCommand(env: Env, ctx: ExecutionContext, i: Interaction): Response | Promise<Response> {
   if (!isOwner(env, i) && (BigInt(i.member!.permissions) & MODERATOR) === 0n) return reply("Only moderators can use this.");
   return defer(env, ctx, i, () => randomGif(env).catch((err) => (console.error(err), no("I couldn't get a GIF. Try again."))));
 }

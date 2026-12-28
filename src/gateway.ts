@@ -283,7 +283,7 @@ export class Gateway extends DurableObject<Env> {
           .then(async (u) => ({ name: "levelup.png", data: await levelUpCard(avatarUrl(u), p.level - 1, p.level) }))
           .catch((err) => (console.error(err), undefined));
         await send(this.env, "POST", `/channels/${p.channel_id}/messages`, {
-          kind: "bare", text: `<@${p.user_id}> has reached level **${p.level}**. GG!`, file,
+          kind: "bare", text: `<@${p.user_id}> has reached level **${p.level}**. GG!`, ping: p.user_id, file,
         });
       } catch (err) {
         console.error(err);

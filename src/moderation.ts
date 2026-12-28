@@ -199,7 +199,7 @@ export async function warningsPage(env: Env, guild: string, user: string, page: 
   };
 }
 
-export function warningsButton(env: Env, ctx: ExecutionContext, i: Interaction): Response {
+export function warningsButton(env: Env, ctx: ExecutionContext, i: Interaction): Response | Promise<Response> {
   if (!has(env, i, PERM.MODERATE)) return reply("You don't have permission to use that.");
   const [, user, page] = i.data!.custom_id!.split(":");
   return defer(env, ctx, i, () => warningsPage(env, i.guild_id!, user, Number(page)), { button: true });
@@ -222,7 +222,7 @@ async function modStats(env: Env, guild: string, moderator: string): Promise<Res
   };
 }
 
-export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interaction): Response {
+export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interaction): Response | Promise<Response> {
   const name = i.data!.name;
   if (PERMISSIONS[name] !== 0n && !has(env, i, PERMISSIONS[name])) return reply("You don't have permission to use that.");
   const o = optionMap(i.data!.options);

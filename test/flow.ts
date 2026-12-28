@@ -75,7 +75,7 @@ globalThis.fetch = (async (url: string, init: any) => {
 
 const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 const hex = (b: ArrayBuffer) => Buffer.from(b).toString("hex");
-const env: any = { DB, DISCORD_TOKEN: "x", DISCORD_APPLICATION_ID: "app", DISCORD_PUBLIC_KEY: hex(await crypto.subtle.exportKey("raw", pair.publicKey)) };
+const env: any = { DB, FAST_MS: "0", DISCORD_TOKEN: "x", DISCORD_APPLICATION_ID: "app", DISCORD_PUBLIC_KEY: hex(await crypto.subtle.exportKey("raw", pair.publicKey)) };
 const bot = new Gateway({ storage } as any, env);
 env.GATEWAY = { idFromName: () => 1, get: () => bot };
 env.SELF = { run: (m: any) => runPrefix(env, m) };
@@ -155,6 +155,7 @@ assert.ok(calls.includes("PUT /guilds/g/members/chatter/roles/r1") && calls.incl
 const levelUp = sentOut.findLast((m) => m.path === "/channels/c/messages")!;
 assert.match(levelUp.payload.content, /has reached level \*\*1\*\*\. GG!/);
 assert.deepEqual(levelUp.payload.embeds, []);
+assert.deepEqual(levelUp.payload.allowed_mentions, { parse: [], users: ["chatter"] }); // pings the member
 writeFileSync("/tmp/levelup.png", levelUp.file);
 for (const [id, amount] of [["2", 400], ["3", 180], ["4", 90], ["5", 60], ["6", 20]] as const) xp.setXp(storage.sql, "g", id, amount);
 await run("leaderboard");
@@ -401,6 +402,14 @@ assert.match(text(await cmdRun("disable", one("boost"), { permissions: "0" })), 
 assert.match(await say("b!variables", []), /Only moderators/);
 assert.match(text(await cmdRun("reset", two("server", "embeds"))), /every/);
 assert.match(text(await click("em:reset:all")), /Deleted all/);
+
+// quick commands answer at once (nothing to get stuck on), and a failed edit is retried
+delete env.FAST_MS;
+const quick = await interact(2, { name: "membercount" });
+assert.equal(quick.type, 4);
+assert.doesNotMatch(JSON.stringify(quick), /clurkyLoading/);
+assert.match(await say("b!membercount"), /14/);
+env.FAST_MS = "0";
 
 // case lookup, role creation and image links
 const caseId = d1.prepare("SELECT id FROM cases WHERE action='ban' ORDER BY rowid DESC").get()?.id as string | undefined

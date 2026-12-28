@@ -41,5 +41,5 @@ async function serverInfo(env: Env, guild: string): Promise<Result> {
 }
 
 export const INFO_COMMANDS = ["serverinfo", "membercount"];
-export const infoCommand = (env: Env, ctx: ExecutionContext, i: Interaction): Response =>
+export const infoCommand = (env: Env, ctx: ExecutionContext, i: Interaction): Response | Promise<Response> =>
   defer(env, ctx, i, () => (i.data!.name === "serverinfo" ? serverInfo : memberCount)(env, i.guild_id!));
