@@ -86,6 +86,9 @@ export const catalog: Command[] = [
     // b! takes these in a different order from the slash command.
     usage: ["gw create [#channel] <duration> <winners> <prize>", "gw delete <id>", "gw reroll <id> [winners]", "gw host role <role>", "gw blacklist <user or role>", "gw blacklists"],
   },
+  cmd("Verification", "verify", "Link your Roblox account.", ""),
+  cmd("Verification", "unverify", "Unlink your Roblox account.", ""),
+  cmd("Verification", "verifysetup", "Choose what verified members get.", "", [roleOpt("role", "Role for verified members"), onOff("nickname", "Set their Roblox name as nickname (default on)")]),
   cmd("General", "serverinfo", "Shows information about this server.", ""),
   cmd("General", "membercount", "Shows how many members the server has.", ""),
   cmd("General", "gif", "Sends a random funny GIF (moderators).", ""),

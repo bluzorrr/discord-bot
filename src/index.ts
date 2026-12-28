@@ -3,6 +3,7 @@ import { type Env, type Interaction, type PrefixMessage, api, reply, verify } fr
 import { moderationCommand, warningsButton, isModCommand } from "./moderation.ts";
 import { levelingCommand, leaderboardButton, gateway } from "./leveling.ts";
 import { commands } from "./commands.ts";
+import { verifyCommand, VERIFY_COMMANDS, robloxCallback, robloxConfirm, homePage, privacyPage, termsPage } from "./verify.ts";
 import { giveawayCommand, giveawayComponent, giveawayAutocomplete } from "./giveaway.ts";
 import { gifCommand } from "./gif.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
@@ -32,6 +33,13 @@ export default {
       const images = await gateway(env).selfTest().then(() => "working", (err) => (console.error(err), "NOT working"));
       return new Response(`Commands registered. Image cards: ${images}.`);
     }
+    if (req.method === "GET") {
+      if (url.pathname === "/privacy") return privacyPage();
+      if (url.pathname === "/terms") return termsPage();
+      if (url.pathname === "/roblox/callback") return robloxCallback(env, url);
+      return homePage();
+    }
+    if (req.method === "POST" && url.pathname === "/roblox/confirm") return robloxConfirm(env, req);
     if (req.method !== "POST") return new Response("Bot is running.");
 
     const body = await req.text();
@@ -52,6 +60,7 @@ export default {
     const name = i.data!.name;
     if (name === "gw") return giveawayCommand(env, ctx, i);
     if (name === "gif") return gifCommand(env, ctx, i);
+    if (VERIFY_COMMANDS.includes(name)) return verifyCommand(env, ctx, i, url.origin);
     if (INFO_COMMANDS.includes(name)) return infoCommand(env, ctx, i);
     if (isModCommand(name)) return moderationCommand(env, ctx, i);
     if (["rank", "leaderboard", "levels", "levelrole"].includes(name)) return levelingCommand(env, ctx, i);

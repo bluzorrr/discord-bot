@@ -43,6 +43,8 @@ const calls: string[] = []; const edits: string[] = []; const sentOut: any[] = [
 const PNG = readFileSync(new URL("./avatar.png", import.meta.url));
 globalThis.fetch = (async (url: string, init: any) => {
   if (url.startsWith("https://gateway.discord.gg")) return { webSocket: socket };
+  if (url === "https://apis.roblox.com/oauth/v1/token") return Response.json({ access_token: "rb" });
+  if (url === "https://apis.roblox.com/oauth/v1/userinfo") return Response.json({ sub: "555", preferred_username: "Builder<Man>" });
   if (url.startsWith("https://cdn.discordapp.com")) return new Response(PNG);
   const path = url.replace("https://discord.com/api/v10", "");
   calls.push(`${init.method} ${path}`);
@@ -297,6 +299,40 @@ assert.match(await nick("victim", "New"), /Changed the nickname/);
 assert.ok(calls.includes("PATCH /guilds/g/members/victim"));
 assert.match(await say("b!setnick <@" + V + "> Two Words"), /Two Words/);
 assert.equal(sentOut.findLast((m) => m.path === `/guilds/g/members/${V}`)!.payload.nick, "Two Words");
+
+// Roblox verification
+env.ROBLOX_CLIENT_ID = "cid";
+env.ROBLOX_CLIENT_SECRET = "secret";
+const slash = (name: string, o: Record<string, any> = {}, who = {}) => interact(2, { name, options: opts(o) }, who);
+const member = { user: "victim", roles: ["low"], permissions: "0" };
+assert.match(text(await slash("verify", {}, member)), /verifysetup/);
+assert.match(text(await slash("verifysetup", { role: "mod" })), /without moderation/);
+assert.match(text(await slash("verifysetup", { role: "low" }, member)), /Manage Server/);
+env.OWNER_ID = "me";
+assert.match(text(await slash("verifysetup", { role: "low" })), /will get/);
+delete env.OWNER_ID;
+const started = await slash("verify", {}, member);
+assert.equal(started.data.flags, 64);
+const link = new URL(started.data.components[0].components[0].url);
+assert.equal(link.searchParams.get("redirect_uri"), "https://b/roblox/callback");
+const web = async (path: string, init?: any) => {
+  const res = await worker.fetch(new Request(`https://b${path}`, init), env, { waitUntil: () => {} } as any);
+  return { status: res.status, html: await res.text() };
+};
+assert.match((await web("/privacy")).html, /Privacy policy/);
+assert.match((await web("/terms")).html, /Terms of service/);
+assert.match((await web("/roblox/callback?state=wrong&code=x")).html, /Link expired/);
+const back = await web(`/roblox/callback?code=x&state=${link.searchParams.get("state")}`);
+assert.match(back.html, /Builder&lt;Man&gt;/);
+const secret = back.html.match(/name="confirm" value="(\w+)"/)![1];
+assert.notEqual(secret, link.searchParams.get("state"));
+const post = (value: string) => web("/roblox/confirm", { method: "POST", body: `confirm=${value}` });
+assert.equal((await post(link.searchParams.get("state")!)).status, 400);
+assert.match((await post(secret)).html, /verified/);
+assert.ok(calls.includes("PUT /guilds/g/members/victim/roles/low"));
+assert.equal((await post(secret)).status, 400);
+assert.match(text(await slash("unverify", {}, member)), /unlinked/);
+assert.match(await say("b!verify", []), /\/verify/);
 
 // b! giveaways and gifs
 assert.match(await say("b!gw create 1h 2 Two words"), /permission or a giveaway host role/);

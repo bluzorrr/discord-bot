@@ -7,6 +7,8 @@ export interface Env {
   DISCORD_APPLICATION_ID: string;
   DISCORD_PUBLIC_KEY: string;
   OWNER_ID?: string;
+  ROBLOX_CLIENT_ID?: string;
+  ROBLOX_CLIENT_SECRET?: string;
   VERSION?: { id: string };
   KLIPY_API_KEY?: string;
   SELF: { run(message: PrefixMessage): Promise<void> };

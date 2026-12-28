@@ -82,6 +82,10 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   const channel = `/channels/${message.channel_id}/messages`;
   const answer = async (result: Result) => void (await send(env, "POST", channel, result));
 
+  if (command.module === "Verification") {
+    return answer(no(`Use \`/${name}\` for this, so that only you see the answer.`));
+  }
+
   if (name === "help") {
     const found = catalog.find((c) => c.name === words[0]?.toLowerCase().replace(/^b!|^\//, ""));
     return answer(found ? helpMenu(found) : commandList());
