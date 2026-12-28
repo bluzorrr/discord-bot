@@ -5,7 +5,7 @@ import { type Env, type Interaction, api, defer, reply, has, isOwner, ok, no, no
 interface Role { id: string; position: number }
 
 const PERMISSIONS: Record<string, bigint> = {
-  ban: PERM.BAN, unban: PERM.BAN, kick: PERM.KICK,
+  ban: PERM.BAN, softban: PERM.BAN, unban: PERM.BAN, kick: PERM.KICK,
   timeout: PERM.MODERATE, untimeout: PERM.MODERATE, warn: PERM.MODERATE, warnings: PERM.MODERATE, clearwarnings: PERM.MODERATE,
   purge: PERM.MANAGE_MESSAGES, slowmode: PERM.MANAGE_CHANNELS, lock: PERM.MANAGE_CHANNELS, unlock: PERM.MANAGE_CHANNELS,
   modlog: PERM.MANAGE_GUILD, modstats: PERM.MODERATE, warnexpiry: PERM.MANAGE_GUILD, automod: PERM.MANAGE_GUILD,
@@ -14,7 +14,7 @@ const PERMISSIONS: Record<string, bigint> = {
   view: PERM.BAN | PERM.KICK | PERM.MODERATE,
   "revert-case": 0n, // checked against the case's own action
 };
-export const isModCommand = (name: string) => name in PERMISSIONS;
+export const isModCommand = (name: string) => name in PERMISSIONS && name !== "softban"; // only the honeypot softbans
 
 /** Returns why the caller may not act on the target, or null if they may. */
 async function blocked(env: Env, i: Interaction, target: string, botMustOutrank = false): Promise<string | null> {
@@ -136,6 +136,9 @@ async function revert(env: Env, i: Interaction, id: string): Promise<Result> {
     case "kick":
       outcome = `A kick can't be undone, so send <@${user}> a new invite.`;
       break;
+    case "softban":
+      outcome = `A softban can't be undone, so send <@${user}> a new invite.`;
+      break;
     case "clearwarnings":
       for (const w of (data ?? []) as Case[]) {
         await env.DB.prepare("INSERT OR IGNORE INTO cases (id, guild_id, user_id, mod_id, action, reason, created_at, expires_at) VALUES (?, ?, ?, ?, 'warn', ?, ?, ?)")
@@ -151,7 +154,7 @@ async function revert(env: Env, i: Interaction, id: string): Promise<Result> {
 }
 
 const ACTIONS: Record<string, string> = {
-  ban: "Ban", unban: "Unban", kick: "Kick", timeout: "Timeout (mute)", untimeout: "Timeout removed", warn: "Warning", clearwarnings: "Warnings cleared",
+  ban: "Ban", softban: "Softban", unban: "Unban", kick: "Kick", timeout: "Timeout (mute)", untimeout: "Timeout removed", warn: "Warning", clearwarnings: "Warnings cleared",
 };
 
 async function viewCase(env: Env, guild: string, id: string): Promise<Result> {

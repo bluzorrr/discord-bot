@@ -10,6 +10,7 @@ import { messageCommand, embedComponent, embedAutocomplete, greetingForm, MESSAG
 import { imageLinkCommand } from "./imagelink.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
+import { honeypotCommand, honeypotForm } from "./honeypot.ts";
 
 export { Gateway } from "./gateway.ts";
 
@@ -53,6 +54,7 @@ export default {
     if (i.type === 4) return i.data!.name === "gw" ? giveawayAutocomplete(env, i) : embedAutocomplete(env, i);
     // Buttons, menus and forms.
     if (i.type === 3 || i.type === 5) {
+      if (i.data!.custom_id === "hp:setup") return honeypotForm(env, ctx, i);
       if (i.data!.custom_id?.startsWith("em:")) return embedComponent(env, i);
       if (i.data!.custom_id?.startsWith("msg:")) return greetingForm(env, i);
       if (i.data!.custom_id === "verify:start") return signIn(env, i, url.origin);
@@ -64,6 +66,7 @@ export default {
 
     const name = i.data!.name;
     if (name === "gw") return giveawayCommand(env, ctx, i);
+    if (name === "honeypot") return honeypotCommand(env, ctx, i);
     if (name === "gif") return gifCommand(env, ctx, i);
     if (MESSAGE_COMMANDS.includes(name)) return messageCommand(env, ctx, i);
     if (name === "imagelink") return imageLinkCommand(env, ctx, i);

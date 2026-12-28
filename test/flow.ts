@@ -31,6 +31,7 @@ const storage = {
 const sent: any[] = [];
 const socket: any = { listeners: {} as any, accept() {}, close() {}, send: (m: string) => sent.push(JSON.parse(m)), addEventListener(t: string, f: any) { this.listeners[t] = f; } };
 let channelRules: any[] = [];
+const botPerms = { value: "0" };
 /** All the text in a message, whether it uses embeds or Components V2. */
 const read = (p: any): string => {
   const found: string[] = p.content ? [p.content] : [];
@@ -56,7 +57,7 @@ globalThis.fetch = (async (url: string, init: any) => {
   }
   if (path === "/users/@me/channels") return Response.json({ id: "dm" });
   if (path.startsWith("/users/")) return Response.json({ id: "123456789012345678", username: "bluzor.", avatar: null });
-  if (path === "/guilds/g") return Response.json({ name: "Test Server", owner_id: "owner", roles: [{ id: "g", position: 0, permissions: String(1n << 31n) }, { id: "mod", position: 5, permissions: String(1n << 40n) }, { id: "low", position: 1, permissions: "0" }, { id: "bot", position: 9, permissions: "0" }, { id: "22222222222222222", position: 2, permissions: "0" }] });
+  if (path === "/guilds/g") return Response.json({ name: "Test Server", owner_id: "owner", roles: [{ id: "g", position: 0, permissions: String(1n << 31n) }, { id: "mod", position: 5, permissions: String(1n << 40n) }, { id: "low", position: 1, permissions: "0" }, { id: "bot", position: 9, permissions: botPerms.value }, { id: "22222222222222222", position: 2, permissions: "0" }] });
   if (path === "/guilds/g/members/app") return Response.json({ roles: ["bot"] });
   if (path === "/guilds/g/roles" && init.method === "POST") return Response.json({ id: "33333333333333333" });
   if (path.startsWith("/webhooks") && init.body instanceof FormData) return Response.json({ attachments: [{ url: "https://cdn.discordapp.com/attachments/1/2/image.png?ex=1" }] });
@@ -410,6 +411,51 @@ assert.equal(quick.type, 4);
 assert.doesNotMatch(JSON.stringify(quick), /clurkyLoading/);
 assert.match(await say("b!membercount"), /14/);
 env.FAST_MS = "0";
+
+// honeypot
+assert.match(text(await cmdRun("honeypot", one("setup"), { permissions: "0" })), /Ban Members/);
+const hpForm = await cmdRun("honeypot", one("setup"));
+assert.equal(hpForm.type, 9);
+assert.equal(hpForm.data.components.length, 5);
+const submit = (action: string, extra: string[] = []) => interact(5, { custom_id: "hp:setup", components: [
+  { type: 18, component: { custom_id: "channel", values: ["p"] } },
+  { type: 18, component: { custom_id: "log", values: ["log"] } },
+  { type: 18, component: { custom_id: "action", value: action } },
+  { type: 18, component: { custom_id: "options", values: ["forward", "warning", "dm", ...extra] } },
+  { type: 18, component: { custom_id: "experiments", values: ["warmer"] } },
+] });
+channelRules = [{ id: "bot", type: 0, allow: "0", deny: "0" }];
+await submit("softban");
+await wait();
+assert.match(read(sentOut.at(-1).payload), /need .*Ban Members/);
+channelRules = [];
+botPerms.value = String((1n << 40n) | (1n << 2n) | (1n << 10n) | (1n << 11n) | (1n << 14n));
+await submit("softban");
+await wait();
+assert.match(read(sentOut.at(-1).payload), /Honeypot set/);
+const trapped = () => d1.prepare("SELECT * FROM honeypots").all() as any[];
+assert.equal(trapped().length, 1);
+const posted2 = sentOut.find((m) => m.path === "/channels/p/messages" && JSON.stringify(m.payload).includes("DO NOT SEND"));
+assert.match(JSON.stringify(posted2!.payload), /Kicks: 0/);
+await bot.alarm(); // loads the list
+const seen = calls.length;
+const spam = { op: 0, s: 11, t: "MESSAGE_CREATE", d: { id: "555", guild_id: "g", channel_id: "p", type: 0, content: "b!help", author: { id: "123456789012345680", username: "hacked_mod" }, member: { roles: ["mod"] } } };
+await gw(spam);
+await gw(spam);
+await bot.alarm();
+const acted = calls.slice(seen);
+assert.equal(acted.filter((c) => c === "PUT /guilds/g/bans/123456789012345680").length, 1);
+assert.ok(acted.includes("DELETE /guilds/g/bans/123456789012345680"));
+assert.equal(trapped()[0].caught, 1);
+assert.ok(d1.prepare("SELECT 1 FROM cases WHERE action='softban' AND user_id='123456789012345680'").get());
+assert.match(await (async () => read(sentOut.findLast((m) => m.path === "/channels/log/messages")!.payload))(), /was softbanned/);
+d1.prepare("UPDATE honeypots SET daily_at = 0").run();
+await bot.alarm();
+assert.ok(trapped()[0].warmer_id);
+assert.match(text(await cmdRun("honeypot", one("disable", { channel: "p" }))), /.*/);
+await wait();
+assert.equal(trapped().length, 0);
+botPerms.value = "0";
 
 // case lookup, role creation and image links
 const caseId = d1.prepare("SELECT id FROM cases WHERE action='ban' ORDER BY rowid DESC").get()?.id as string | undefined

@@ -4,6 +4,7 @@ import * as xp from "./xp.ts";
 import { createJobs, startJob, runJob } from "./bulk.ts";
 import * as gw from "./gwstore.ts";
 import { greet, type Greeting } from "./messages.ts";
+import { spring, daily, type Trap, type Hit } from "./honeypot.ts";
 import { levelUpCard, leaderboardCard, rankCard, type Entry, type Rank } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
@@ -25,6 +26,8 @@ export class Gateway extends DurableObject<Env> {
   private seq: number | null = null;
   private acked = true;
   private connecting = false;
+  private traps = new Set<string>(); // honeypot channels, kept here so each message needs no database read
+  private sprung = new Map<string, number>(); // who was just caught, so a burst of spam counts once
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -32,6 +35,7 @@ export class Gateway extends DurableObject<Env> {
     createJobs(this.ctx.storage.sql);
     gw.createGiveawayTables(this.ctx.storage.sql);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS greets (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, kind TEXT, user TEXT, at INTEGER)");
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS hits (id INTEGER PRIMARY KEY AUTOINCREMENT, hit TEXT, at INTEGER)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS commands (id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT, at INTEGER)");
   }
 
@@ -50,9 +54,13 @@ export class Gateway extends DurableObject<Env> {
 
   async alarm(): Promise<void> {
     await this.ctx.storage.setAlarm(Date.now() + TICK);
+    // Before connecting, so no message arrives ahead of the list.
+    const due = await this.trapsChanged().catch((err) => (console.error(err), []));
     const retryAt = (await this.ctx.storage.get<number>("retryAt")) ?? 0;
     if (!this.ws && Date.now() >= retryAt) await this.open().catch((err) => this.status("error", String(err)));
     if (this.seq !== null && this.seq !== (await this.ctx.storage.get("seq"))) await this.ctx.storage.put("seq", this.seq);
+    await this.runHits();
+    for (const trap of due.slice(0, 2)) await daily(this.env, trap).catch((err) => console.error(err));
     await this.runCommands();
     await this.runGreets();
     await this.flush();
@@ -60,6 +68,24 @@ export class Gateway extends DurableObject<Env> {
     if (await runJob(this.env, this.ctx.storage.sql)) await this.ctx.storage.setAlarm(Date.now() + 10_000);
     const next = await gw.tick(this.env, this.ctx.storage.sql);
     if (next !== null) await this.wakeBy(next);
+  }
+
+  /** Reloads the honeypot list. Returns those whose daily job is due. */
+  async trapsChanged(): Promise<Trap[]> {
+    const { results } = await this.env.DB.prepare("SELECT * FROM honeypots").all<Trap>();
+    this.traps = new Set(results.map((t) => t.channel_id));
+    return results.filter((t) => t.daily_at <= Date.now() && /"(warmer|name|chaos)"/.test(t.options));
+  }
+
+  private async runHits(): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const queued = sql.exec("SELECT * FROM hits ORDER BY id LIMIT 3").toArray() as any[];
+    for (const h of queued.slice(0, 2)) {
+      sql.exec("DELETE FROM hits WHERE id = ?", h.id);
+      if (Date.now() - h.at > 600_000) continue;
+      await spring(this.env, JSON.parse(h.hit) as Hit).catch((err) => console.error(err));
+    }
+    if (queued.length > 2) await this.wakeBy(Date.now() + 1000);
   }
 
   private async wakeBy(at: number): Promise<void> {
@@ -251,6 +277,15 @@ export class Gateway extends DurableObject<Env> {
     } else if (t === "MESSAGE_CREATE" && d.type >= 8 && d.type <= 11) {
       // Discord's own "someone boosted the server" notices.
       if (d.guild_id) await this.queueGreet(d.guild_id, "boost", d.author);
+    } else if (t === "MESSAGE_CREATE" && d.guild_id && this.traps.has(d.channel_id)) {
+      // Nobody is immune. Real bots and Discord's own notices are left alone.
+      if (d.author.bot || d.webhook_id || (d.type !== 0 && d.type !== 19)) return;
+      const key = `${d.guild_id}:${d.author.id}`;
+      if (Date.now() - (this.sprung.get(key) ?? 0) < 60_000) return;
+      this.sprung.set(key, Date.now());
+      const hit: Hit = { guild_id: d.guild_id, channel_id: d.channel_id, message_id: d.id, user: d.author, roles: d.member?.roles ?? [] };
+      this.ctx.storage.sql.exec("INSERT INTO hits (hit, at) VALUES (?, ?)", JSON.stringify(hit), Date.now());
+      await this.ctx.storage.setAlarm(Date.now());
     } else if (t === "MESSAGE_CREATE") {
       if (d.guild_id && !d.author.bot && !d.webhook_id && (d.type === 0 || d.type === 19)) {
         gw.countMessage(this.ctx.storage.sql, d.guild_id, d.author.id); // for giveaway requirements

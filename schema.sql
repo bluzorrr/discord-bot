@@ -9,3 +9,4 @@ CREATE TABLE IF NOT EXISTS embeds (guild_id TEXT, name TEXT, data TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS greetings (guild_id TEXT, kind TEXT, channel_id TEXT, message TEXT, PRIMARY KEY (guild_id, kind));
 CREATE TABLE IF NOT EXISTS send_cooldowns (guild_id TEXT, user_id TEXT, at INTEGER NOT NULL, PRIMARY KEY (guild_id, user_id));
 CREATE TABLE IF NOT EXISTS guild_style (guild_id TEXT PRIMARY KEY, color INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS honeypots (channel_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, log_channel_id TEXT, action TEXT NOT NULL, options TEXT NOT NULL, message_id TEXT, warmer_id TEXT, caught INTEGER NOT NULL, daily_at INTEGER NOT NULL);
