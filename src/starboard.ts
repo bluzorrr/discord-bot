@@ -21,6 +21,20 @@ export async function starboardCommand(env: Env, _ctx: ExecutionContext, i: Inte
     await gateway(env).watchChanged();
     return reply("The starboard is off.", "success");
   }
+  if (sub.name === "allow" || sub.name === "remove") {
+    const add = sub.name === "allow";
+    const { meta } = await env.DB.prepare(add
+      ? "INSERT OR IGNORE INTO star_channels (guild_id, channel_id) VALUES (?, ?)"
+      : "DELETE FROM star_channels WHERE guild_id = ? AND channel_id = ?").bind(i.guild_id, o.channel).run();
+    if (add) return reply(`<#${o.channel}> can reach the starboard. Only allowed channels count now.`, "success");
+    if (!meta.changes) return reply(`<#${o.channel}> wasn't on the list.`);
+    const left = (await allowed(env, i.guild_id!)).length;
+    return reply(`Removed <#${o.channel}>.${left ? "" : " The list is empty, so every public channel counts again."}`, "success");
+  }
+  if (sub.name === "channels") {
+    const list = await allowed(env, i.guild_id!);
+    return reply(list.length ? `Only these can reach the starboard: ${list.map((c) => `<#${c}>`).join(", ")}` : "Every public channel can reach the starboard. Limit it with `/starboard allow`.", "plain");
+  }
   const emoji = String(o.emoji ?? "⭐").trim();
   if (!/^<a?:\w+:\d{17,20}>$/.test(emoji) && (emoji.length > 16 || /[a-z\s]/i.test(emoji) || !/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u.test(emoji))) {
     return reply("Give me one emoji, like ⭐ or a server emoji.");
@@ -31,12 +45,19 @@ export async function starboardCommand(env: Env, _ctx: ExecutionContext, i: Inte
   return reply(`Messages with ${needed} ${emoji} will be posted in <#${o.channel}>. Make sure I can send there.`, "success");
 }
 
-/** Only channels the whole server can read are copied, so a starboard can't leak a private one. */
+/** The channels and categories that may reach the starboard. None listed means all of them. */
+const allowed = async (env: Env, guild: string) =>
+  (await env.DB.prepare("SELECT channel_id FROM star_channels WHERE guild_id = ?").bind(guild).all<{ channel_id: string }>()).results.map((r) => r.channel_id);
+
+/** Only allowed channels that the whole server can read are copied, so a starboard can't leak a private one. */
 async function open(env: Env, guild: string, id: string): Promise<boolean> {
+  const list = await allowed(env, guild);
   let channel = await api<Channel>(env, "GET", `/channels/${id}`);
   if (channel.type === 12) return false; // private thread
   if (channel.type === 10 || channel.type === 11) channel = await api<Channel>(env, "GET", `/channels/${channel.parent_id}`);
   if (channel.nsfw) return false;
+  // A thread counts with its channel, and a channel with its category.
+  if (list.length && !(list.includes(id) || list.includes((channel as { id?: string }).id ?? id) || (channel.parent_id && list.includes(channel.parent_id)))) return false;
   const { roles } = await api<{ roles: { id: string; permissions: string }[] }>(env, "GET", `/guilds/${guild}`);
   if (!(BigInt(roles.find((r) => r.id === guild)?.permissions ?? "0") & VIEW)) {
     return false; // the server hides channels by default, so none counts as public

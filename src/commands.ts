@@ -9,6 +9,8 @@ const giveawayOpt = { type: 3, name: "giveaway", description: "Start typing to s
 const embedName = { type: 3, name: "name", description: "Embed name", required: true, autocomplete: true };
 const textChannel = (required: boolean) => ({ type: 7, name: "channel", description: "Text channel", required, channel_types: [0] });
 
+const starChannel = { type: 7, name: "channel", description: "Channel or category", required: true, channel_types: [0, 2, 4, 5, 15] };
+
 export interface Opt { type: number; name: string; description: string; required?: boolean; options?: Opt[]; [key: string]: unknown }
 export interface Command { name: string; description: string; module: string; example: string; options: Opt[]; usage?: string[] }
 
@@ -141,7 +143,7 @@ export const catalog: Command[] = [
     sub("add", "Add or change an automatic reply", [
       { type: 3, name: "trigger", description: "Word or phrase to watch for", required: true, max_length: 100 },
       { type: 3, name: "response", description: "What I answer (variables and {embed:name} work)", required: true, max_length: 1500 },
-      { type: 3, name: "match", description: "When to answer", choices: [{ name: "anywhere in the message", value: "contains" }, { name: "the whole message", value: "exact" }, { name: "start of the message", value: "starts" }] },
+      { type: 3, name: "match", description: "When to answer", choices: [{ name: "as a whole word, anywhere", value: "contains" }, { name: "even inside other words (hi in ihi)", value: "inside" }, { name: "the whole message", value: "exact" }, { name: "start of the message", value: "starts" }] },
     ]),
     sub("remove", "Remove an automatic reply", [{ type: 3, name: "trigger", description: "Which one", required: true, autocomplete: true }]),
     sub("list", "Show the automatic replies"),
@@ -153,6 +155,9 @@ export const catalog: Command[] = [
       { type: 3, name: "emoji", description: "Which emoji (default ⭐)", max_length: 60 },
     ]),
     sub("disable", "Turn the starboard off"),
+    sub("allow", "Let a channel or category reach the starboard", [starChannel]),
+    sub("remove", "Take a channel or category off the allowed list", [starChannel]),
+    sub("channels", "Show which channels can reach the starboard"),
   ]),
   cmd("Messages", "set", "Sets up welcome and boost messages, and my colour.", "greet channel #welcome", [
     ...(["greet", "boost"] as const).map((kind) => ({ type: 2, name: kind, description: kind === "greet" ? "Welcome messages" : "Boost messages", options: [

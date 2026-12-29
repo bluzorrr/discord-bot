@@ -589,6 +589,11 @@ const replies = sentOut.slice(mark3).filter((m) => m.path === "/channels/c/messa
 assert.equal(replies.length, 1);
 assert.equal(replies[0].payload.content, "Hey <@123456789012345699>!");
 assert.match(text(await two2("autoresponder", "list")), /hi/);
+await two2("autoresponder", "add", { trigger: "yo", response: "Yo!", match: "inside" });
+mark3 = sentOut.length;
+await msg("3", "xyoz");
+await bot.alarm();
+assert.equal(sentOut.slice(mark3).filter((m) => m.payload.content === "Yo!").length, 1);
 assert.match(text(await two2("autoresponder", "remove", { trigger: "hi" })), /Removed/);
 
 await msg("10", "secret plan");
@@ -625,6 +630,9 @@ mark3 = calls.length;
 await event("MESSAGE_REACTION_ADD", { guild_id: "g", channel_id: "c", message_id: "77", user_id: "fan", emoji: { id: null, name: "⭐" } });
 await bot.alarm();
 assert.ok(calls.slice(mark3).includes("GET /channels/c/messages/77"));
+await two2("starboard", "allow", { channel: "555" });
+assert.match(text(await two2("starboard", "channels")), /<#555>/);
+assert.match(text(await two2("starboard", "remove", { channel: "555" })), /every public channel/);
 assert.match(text(await two2("starboard", "disable")), /off/);
 env.FAST_MS = "0";
 delete env.OWNER_ID;

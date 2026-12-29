@@ -21,3 +21,4 @@ CREATE TABLE IF NOT EXISTS starboards (guild_id TEXT PRIMARY KEY, channel_id TEX
 CREATE TABLE IF NOT EXISTS stars (message_id TEXT PRIMARY KEY, post_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jail_config (guild_id TEXT PRIMARY KEY, role_id TEXT NOT NULL, channel_id TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jailed (guild_id TEXT, user_id TEXT, roles TEXT NOT NULL, reason TEXT NOT NULL, mod_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (guild_id, user_id));
+CREATE TABLE IF NOT EXISTS star_channels (guild_id TEXT, channel_id TEXT, PRIMARY KEY (guild_id, channel_id));

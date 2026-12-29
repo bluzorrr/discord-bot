@@ -3,7 +3,7 @@ import { type Env, type Interaction, type User, api, reply, has, optionMap, PERM
 import { compose, filler, server } from "./messages.ts";
 import { gateway } from "./leveling.ts";
 
-export interface Responder { guild_id: string; trigger: string; response: string; mode: "exact" | "contains" | "starts" }
+export interface Responder { guild_id: string; trigger: string; response: string; mode: "exact" | "contains" | "starts" | "inside" }
 
 const MAX = 50;
 const tidy = (text: unknown) => String(text ?? "").trim().toLowerCase();
@@ -11,6 +11,7 @@ const tidy = (text: unknown) => String(text ?? "").trim().toLowerCase();
 /** Whether a message sets off a trigger. "contains" wants whole words, so "hi" isn't found inside "this". */
 export function matches(r: Responder, content: string): boolean {
   const said = tidy(content);
+  if (r.mode === "inside") return said.includes(r.trigger);
   if (r.mode === "exact") return said === r.trigger;
   if (r.mode === "starts") return said === r.trigger || said.startsWith(`${r.trigger} `);
   const safe = r.trigger.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
