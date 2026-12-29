@@ -648,6 +648,7 @@ const rate = (score: string, who = anyone) => interact(5, { custom_id: "rate:sav
 assert.match(text(await rate("10")), /5\.0\/5\.0/);
 assert.match(text(await rate("1")), /change it <t:/);
 assert.match(read(sentOut.findLast((m) => m.path === "/channels/dm/messages")!.payload), /love it/);
+assert.deepEqual(sent.findLast((m: any) => m.op === 3)?.d.activities, [{ type: 4, name: "Custom Status", state: "⭐| 5.0/5.0" }]);
 delete env.OWNER_ID;
 env.FAST_MS = "0";
 

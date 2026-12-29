@@ -1,8 +1,17 @@
 /** /rate: anyone can score the bot and leave feedback. One rating per person, shown out of 5. */
 import { type Env, type Interaction, api, defer, reply, ok, note, send } from "./discord.ts";
+import { gateway } from "./leveling.ts";
 
 const AGAIN = 3600; // seconds before a rating can be changed, so feedback can't be used to flood the owner
-const stars = (score: number) => `**${(score / 2).toFixed(1)}/5.0**`;
+const outOfFive = (score: number) => `${(score / 2).toFixed(1)}/5.0`;
+const stars = (score: number) => `**${outOfFive(score)}**`;
+const totals = async (env: Env) => (await env.DB.prepare("SELECT AVG(score) AS average, COUNT(*) AS n FROM ratings").first<{ average: number; n: number }>())!;
+
+/** What the bot's status says; empty until someone has rated it. */
+export async function ratingStatus(env: Env): Promise<string> {
+  const { average, n } = await totals(env);
+  return n ? `⭐| ${outOfFive(average)}` : "";
+}
 
 export function rateForm(): Response {
   return Response.json({ type: 9, data: { custom_id: "rate:save", title: "Rate this bot", components: [
@@ -24,7 +33,8 @@ export function rateSubmit(env: Env, ctx: ExecutionContext, i: Interaction): Res
     if (old && time - old.at < AGAIN) return note(`You've just rated me. You can change it <t:${old.at + AGAIN}:R>.`);
     await env.DB.prepare("INSERT OR REPLACE INTO ratings (user_id, guild_id, score, feedback, at) VALUES (?, ?, ?, ?, ?)")
       .bind(user, i.guild_id, score, feedback, time).run();
-    const all = (await env.DB.prepare("SELECT AVG(score) AS average, COUNT(*) AS n FROM ratings").first<{ average: number; n: number }>())!;
+    const all = await totals(env);
+    await gateway(env).showRating().catch((err) => console.error(err));
     if (env.OWNER_ID) {
       // The rating is saved either way, so closed DMs don't matter to the person rating.
       try {

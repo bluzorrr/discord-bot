@@ -9,6 +9,7 @@ import { respond, matches, type Responder } from "./autoresponder.ts";
 import * as sn from "./snipe.ts";
 import { star, sameEmoji, type Board } from "./starboard.ts";
 import { rejail } from "./jail.ts";
+import { ratingStatus } from "./rate.ts";
 import { levelUpCard, leaderboardCard, rankCard, type Entry, type Rank } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
@@ -30,6 +31,7 @@ export class Gateway extends DurableObject<Env> {
   private beat: ReturnType<typeof setInterval> | null = null;
   private seq: number | null = null;
   private acked = true;
+  private online = false; // identified, so Discord accepts a status
   private connecting = false;
   private traps = new Set<string>(); // honeypot channels, kept here so each message needs no database read
   private responders = new Map<string, Responder[]>();
@@ -266,6 +268,14 @@ export class Gateway extends DurableObject<Env> {
     }
   }
 
+  /** Puts the average /rate score in the bot's status. */
+  async showRating(): Promise<void> {
+    if (!this.online) return; // READY calls this again once connected
+    const text = await ratingStatus(this.env).catch((err) => (console.error(err), null));
+    if (text === null) return;
+    this.send(3, { since: null, status: "online", afk: false, activities: text ? [{ type: 4, name: "Custom Status", state: text }] : [] });
+  }
+
   private send(op: number, d: unknown): void {
     this.ws?.send(JSON.stringify({ op, d }));
   }
@@ -273,6 +283,7 @@ export class Gateway extends DurableObject<Env> {
   private drop(): void {
     const ws = this.ws;
     this.ws = null;
+    this.online = false;
     if (this.beat) clearInterval(this.beat);
     this.beat = null;
     try { ws?.close(4900, "reconnecting"); } catch { /* already closed */ } // 4900 keeps the session resumable
@@ -336,8 +347,12 @@ export class Gateway extends DurableObject<Env> {
     } else if (t === "READY") {
       await this.ctx.storage.put({ session: d.session_id, resumeUrl: d.resume_gateway_url });
       await this.status("connected", await this.offNote());
+      this.online = true;
+      await this.showRating();
     } else if (t === "RESUMED") {
       await this.status("connected", "resumed");
+      this.online = true;
+      await this.showRating();
     } else if (t === "GUILD_MEMBER_ADD") {
       await rejail(this.env, d.guild_id, d.user.id).catch((err) => console.error(err));
       if (!d.user.bot) await this.queueGreet(d.guild_id, "greet", d.user);
