@@ -8,6 +8,8 @@ export interface Custom {
   title?: string; description?: string; color?: number; author?: { name?: string; icon?: string };
   footer?: { text?: string; icon?: string }; image?: string; thumbnail?: string; timestamp?: boolean;
   menu?: Menu;
+  /** Applications offered in a dropdown under this embed. */
+  apps?: string[];
 }
 export type Greeting = "greet" | "boost";
 interface Server { id: string; name: string; icon: string | null; approximate_member_count: number; premium_subscription_count?: number; premium_tier: number; owner_id: string }
@@ -150,7 +152,7 @@ async function editor(env: Env, i: Interaction, name: string, data: Custom, type
     components: [
       row(...FIELDS.slice(0, 5).map((f) => button(2, capital(f), `em:${f}:${name}`))),
       row(button(2, "Thumbnail", `em:thumbnail:${name}`), button(2, "Image", `em:image:${name}`), button(2, `Timestamp: ${data.timestamp ? "on" : "off"}`, `em:timestamp:${name}`)),
-      row(button(1, "Role menu", `em:menu:${name}`)),
+      row(button(1, "Role menu", `em:menu:${name}`), button(1, "Application menu", `em:apps:${name}`)),
     ],
     allowed_mentions: { parse: [] },
   } });

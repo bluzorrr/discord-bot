@@ -2,6 +2,7 @@ const user = (required = true) => ({ type: 6, name: "user", description: "Member
 const reason = { type: 3, name: "reason", description: "Why", max_length: 400 };
 const int = (name: string, description: string, min: number, max: number) => ({ type: 4, name, description, required: true, min_value: min, max_value: max });
 const roleOpt = (name: string, description: string) => ({ type: 8, name, description, required: true });
+const appName = (autocomplete: boolean) => ({ type: 3, name: "name", description: "The application's name", required: true, max_length: 32, ...(autocomplete && { autocomplete: true }) });
 const sub = (name: string, description: string, options: Opt[] = []) => ({ type: 1, name, description, options });
 const onOff = (name: string, description: string) => ({ type: 3, name, description, choices: ["on", "off"].map((c) => ({ name: c, value: c })) });
 const giveawayOpt = { type: 3, name: "giveaway", description: "Start typing to see the list", required: true, autocomplete: true };
@@ -106,6 +107,14 @@ export const catalog: Command[] = [
   cmd("Moderation", "honeypot", "Sets up channels that catch spam bots.", "setup", [
     sub("setup", "Open the honeypot menu"),
     sub("disable", "Turn a honeypot off", [{ ...textChannel(true), channel_types: [0, 5] }]),
+  ]),
+  cmd("Applications", "application", "Sets up applications members can fill in.", "create staff", [
+    sub("create", "Make a new application", [appName(false)]),
+    sub("edit", "Change its questions and settings", [appName(true)]),
+    sub("open", "Start taking applications", [appName(true)]),
+    sub("close", "Stop taking applications", [appName(true)]),
+    sub("delete", "Delete it and its records", [appName(true)]),
+    sub("list", "Show the applications"),
   ]),
   cmd("Messages", "embed", "Makes and edits your own embeds.", "create welcome", [
     sub("create", "Make a new embed", [{ type: 3, name: "name", description: "A short name, without spaces", required: true, max_length: 32 }]),

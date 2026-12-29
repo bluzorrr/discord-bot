@@ -43,7 +43,7 @@ export interface Interaction {
   channel_id?: string;
   /** Set for b! commands, which are answered with ordinary channel messages. */
   prefix?: { messageId: string };
-  member?: { user: { id: string; primary_guild?: { identity_guild_id: string | null; identity_enabled: boolean | null } | null }; roles: string[]; permissions: string };
+  member?: { user: { id: string; primary_guild?: { identity_guild_id: string | null; identity_enabled: boolean | null } | null }; roles: string[]; permissions: string; joined_at?: string };
   /** The message whose button or menu was used. */
   message?: { id: string; flags?: number };
   data?: {

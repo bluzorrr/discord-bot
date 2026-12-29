@@ -521,6 +521,57 @@ assert.ok(roleCalls.includes("DELETE /guilds/g/members/victim/roles/low")); // o
 assert.match(read(sentOut.at(-1).payload), /Added[\s\S]*Removed/);
 botPerms.value = "0";
 
+// applications: set up, attach to an embed, apply over two pages, decide
+botPerms.value = String((1n << 28n) | (1n << 10n) | (1n << 11n) | (1n << 14n));
+env.OWNER_ID = "me";
+channelRules = [];
+const app = (action: string, name = "staff") => cmdRun("application", one(action, { name }));
+assert.match(text(await cmdRun("application", one("create", { name: "staff" }), { user: "other", permissions: "0" })), /Manage Server/);
+assert.match((await app("create")).data.content, /still needs questions and a review channel/);
+await form("ae:q:staff", { questions: ["Why you?", "Timezone [short]", "Q3", "Q4", "Q5", "Tell us about a time you calmed an argument down in a server"].join("\n") });
+await click("ae:channel:staff", { values: ["p"] });
+await click("ae:role:staff", { values: [low] });
+await cmdRun("embed", one("create", { name: "jobs" }));
+await form("em:save:jobs:description", { v: "Apply below" });
+assert.match((await click("em:apps:jobs")).data.content, /Which applications/);
+await click("ae:embed:jobs", { values: ["staff"] });
+await cmdRun("send", [{ name: "embed", value: "jobs" }, { name: "channel", value: "p" }]);
+await wait();
+assert.equal(sentOut.findLast((m) => m.path === "/channels/p/messages")!.payload.components[0].components[0].custom_id, "ap:menu:jobs");
+delete env.OWNER_ID;
+const applicant = { user: "victim", roles: ["low"], permissions: "0" };
+const opened = await click("ap:menu:jobs", { values: ["staff"] }, applicant);
+assert.equal(opened.type, 9);
+assert.equal(opened.data.components.length, 5);
+const filled = (n: number) => ({ components: Array.from({ length: n }, (_, k) => ({ type: 18, component: { custom_id: `a${k}`, value: "x".repeat(900) } })) });
+const part1 = await click("ap:page:staff:0", filled(5), applicant);
+assert.match(JSON.stringify(part1), /ap:next:staff:1/);
+const next2 = await click("ap:next:staff:1", {}, applicant);
+assert.equal(next2.data.components[0].label, "Question 6");
+const mark = sentOut.length;
+assert.match(text(await click("ap:page:staff:1", filled(1), applicant)), /application is in/);
+const posts2 = sentOut.slice(mark).filter((m) => m.path === "/channels/p/messages");
+assert.equal(posts2.length, 2); // too long for one message
+const acceptId = posts2.at(-1)!.payload.components[0].components[0].custom_id;
+assert.match(text(await click("ap:menu:jobs", { values: ["staff"] }, applicant)), /already applied/);
+assert.match(text(await click(acceptId, {}, applicant)), /not a reviewer/);
+void 0;
+const verdict = await click(acceptId.replace("accept", "deny"), {});
+assert.match(verdict.data.content, /Denied/);
+await wait();
+assert.match(text(await click(acceptId, {})), /already decided/);
+assert.match(text(await click("ap:menu:jobs", { values: ["staff"] }, applicant)), /apply again <t:/);
+await form("ae:l:staff", { cooldown: "0", pending: "2", level: "0", days: "0" });
+assert.equal((await click("ap:menu:jobs", { values: ["staff"] }, applicant)).type, 9); // the new wait applies at once
+await click("ap:page:staff:0", filled(5), applicant);
+await click("ap:page:staff:1", filled(1), applicant);
+const accept2 = sentOut.findLast((m) => m.payload.components?.[0]?.components?.[0]?.custom_id?.startsWith("ar:accept"))!.payload.components[0].components[0].custom_id;
+const mark2 = calls.length;
+await click(accept2, {});
+await wait();
+assert.ok(calls.slice(mark2).includes(`PUT /guilds/g/members/victim/roles/${low}`));
+botPerms.value = "0";
+
 // case lookup, role creation and image links
 const caseId = d1.prepare("SELECT id FROM cases WHERE action='ban' ORDER BY rowid DESC").get()?.id as string | undefined
   ?? (await run("ban", u("victim"))).match(/Case: (\w{8})/)![1];

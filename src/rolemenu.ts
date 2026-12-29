@@ -21,7 +21,12 @@ function emojiOf(text: string): { id?: string; name: string; animated?: boolean 
 /** The dropdown rows for some embeds, to go under the message that shows them. */
 export function menuRows(used: { name: string; data: Custom }[]): object[] {
   const seen = new Set<string>();
-  return used.filter((u) => u.data.menu?.roles.length && !seen.has(u.name) && !!seen.add(u.name)).map(({ name, data }) => {
+  // An embed can offer applications too (apps.ts answers these).
+  const applications = used.filter((u) => u.data.apps?.length).map(({ name, data }) => ({ type: 1, components: [{
+    type: 3, custom_id: `ap:menu:${name.toLowerCase()}`, placeholder: "Make a selection", min_values: 1, max_values: 1,
+    options: data.apps!.map((app) => ({ value: app, label: app, description: "Apply" })),
+  }] }));
+  const roles = used.filter((u) => u.data.menu?.roles.length && !seen.has(u.name) && !!seen.add(u.name)).map(({ name, data }) => {
     const menu = data.menu!;
     return { type: 1, components: [{
       type: 3, custom_id: `rr:${name.toLowerCase()}`, placeholder: menu.placeholder || "Make a selection",
@@ -32,6 +37,7 @@ export function menuRows(used: { name: string; data: Custom }[]): object[] {
       }),
     }] };
   });
+  return [...roles, ...new Map(applications.map((a) => [a.components[0].custom_id, a])).values()].slice(0, 5); // Discord allows 5 rows
 }
 
 // --- setting it up
@@ -59,7 +65,7 @@ const field = (custom_id: string, label: string, value: string | undefined, max:
   row({ type: 4, style: 1, custom_id, label, max_length: max, required, ...(value && { value }) });
 
 /** Keeps the roles that may go in a menu, and says why the others can't. */
-async function choose(env: Env, i: Interaction, menu: Menu, picked: string[]): Promise<{ roles: Item[]; refused: string[] }> {
+export async function choose(env: Env, i: Interaction, menu: Menu, picked: string[]): Promise<{ roles: Item[]; refused: string[] }> {
   const guild = await api<{ owner_id: string; roles: Role[] }>(env, "GET", `/guilds/${i.guild_id}`);
   const me = await api<{ roles: string[] }>(env, "GET", `/guilds/${i.guild_id}/members/${env.DISCORD_APPLICATION_ID}`);
   const top = (ids: string[]) => Math.max(0, ...guild.roles.filter((r) => ids.includes(r.id)).map((r) => r.position));

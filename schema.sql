@@ -11,3 +11,8 @@ CREATE TABLE IF NOT EXISTS send_cooldowns (guild_id TEXT, user_id TEXT, at INTEG
 CREATE TABLE IF NOT EXISTS guild_style (guild_id TEXT PRIMARY KEY, color INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS honeypots (channel_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, log_channel_id TEXT, action TEXT NOT NULL, options TEXT NOT NULL, message_id TEXT, warmer_id TEXT, caught INTEGER NOT NULL, daily_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS embed_posts (guild_id TEXT NOT NULL, channel_id TEXT NOT NULL, message_id TEXT PRIMARY KEY, names TEXT NOT NULL, template TEXT NOT NULL, user TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS apps (guild_id TEXT, name TEXT, data TEXT NOT NULL, PRIMARY KEY (guild_id, name));
+CREATE TABLE IF NOT EXISTS app_config (guild_id TEXT PRIMARY KEY, max_pending INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS app_drafts (guild_id TEXT, user_id TEXT, name TEXT, answers TEXT NOT NULL, PRIMARY KEY (guild_id, user_id, name));
+CREATE TABLE IF NOT EXISTS submissions (id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL, user_id TEXT NOT NULL, answers TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT, reason TEXT);
+CREATE INDEX IF NOT EXISTS submissions_member ON submissions (guild_id, user_id, status);

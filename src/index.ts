@@ -10,6 +10,7 @@ import { messageCommand, embedComponent, embedAutocomplete, greetingForm, MESSAG
 import { imageLinkCommand } from "./imagelink.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
+import { applicationCommand, applicationAutocomplete, applicationMenu, applicationEdit, apply, decide } from "./apps.ts";
 import { roleMenuSetup, roleMenuPick } from "./rolemenu.ts";
 import { honeypotCommand, honeypotForm } from "./honeypot.ts";
 
@@ -52,9 +53,14 @@ export default {
     if (i.type === 1) return Response.json({ type: 1 });
     if (!i.guild_id || !i.member) return reply("Use this inside a server.");
 
+    if (i.type === 4 && i.data!.name === "application") return applicationAutocomplete(env, i);
     if (i.type === 4) return i.data!.name === "gw" ? giveawayAutocomplete(env, i) : embedAutocomplete(env, i);
     // Buttons, menus and forms.
     if (i.type === 3 || i.type === 5) {
+      if (i.data!.custom_id?.startsWith("ap:")) return apply(env, ctx, i);
+      if (i.data!.custom_id?.startsWith("ar:")) return decide(env, ctx, i);
+      if (i.data!.custom_id?.startsWith("ae:")) return applicationEdit(env, ctx, i);
+      if (i.data!.custom_id?.startsWith("em:apps:")) return applicationMenu(env, ctx, i);
       if (i.data!.custom_id === "hp:setup") return honeypotForm(env, ctx, i);
       if (i.data!.custom_id?.startsWith("rr:")) return roleMenuPick(env, ctx, i);
       if (i.data!.custom_id?.startsWith("rm:") || i.data!.custom_id?.startsWith("em:menu:")) return roleMenuSetup(env, ctx, i);
@@ -70,6 +76,7 @@ export default {
 
     const name = i.data!.name;
     if (name === "gw") return giveawayCommand(env, ctx, i);
+    if (name === "application") return applicationCommand(env, ctx, i);
     if (name === "honeypot") return honeypotCommand(env, ctx, i);
     if (name === "gif") return gifCommand(env, ctx, i);
     if (MESSAGE_COMMANDS.includes(name)) return messageCommand(env, ctx, i);
