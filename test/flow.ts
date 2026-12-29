@@ -659,6 +659,12 @@ await cmdRun("modstats", [{ name: "user", value: "123456789012345700" }]);
 env.TIP_CHANCE = "0";
 await worker.fetch(new Request("https://b/register"), env, {} as any);
 assert.ok(sentOut.some((m) => m.path === "/applications/@me" && m.payload.description === "🌐 https://bluzor.dev/"));
+// staff panels answer only the person who ran the command; public buttons answer everyone
+const theirs = { interaction_metadata: { user: { id: "someone" } } };
+const press = (custom_id: string, message: any) => interact(3, { custom_id }, { permissions: "8", message });
+for (const id of ["em:title:x", "rm:settings:x", "ae:open:x", "hist:daily:0", "warns:1:0"]) assert.match(text(await press(id, { id: "m", ...theirs })), /Only the person who ran/);
+assert.match(text(await press("warns:1:0", { id: "m", referenced_message: { author: { id: "someone" } } })), /Only the person who ran/);
+assert.doesNotMatch(JSON.stringify(await press("lb:0", { id: "m", ...theirs })), /Only the person who ran/);
 const helpHtml = await (await worker.fetch(new Request("https://b/help"), env, {} as any)).text();
 assert.match(helpHtml, /\/rate<\/b>[\s\S]*/);
 assert.match(helpHtml, /\/xp set level &lt;user&gt; &lt;level&gt;/);

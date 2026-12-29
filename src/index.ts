@@ -1,5 +1,5 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { type Env, type Interaction, type PrefixMessage, api, reply, verify } from "./discord.ts";
+import { type Env, type Interaction, type PrefixMessage, api, reply, verify, embeds, no, someoneElses } from "./discord.ts";
 import { moderationCommand, warningsButton, historyButton, isModCommand } from "./moderation.ts";
 import { levelingCommand, leaderboardButton, xpButton, gateway } from "./leveling.ts";
 import { commands } from "./commands.ts";
@@ -76,6 +76,9 @@ export default {
     if (i.type === 4) return i.data!.name === "gw" ? giveawayAutocomplete(env, i) : embedAutocomplete(env, i);
     // Buttons, menus and forms.
     if (i.type === 3 || i.type === 5) {
+      if (someoneElses(env, i)) {
+        return Response.json({ type: 4, data: { embeds: embeds(no("Only the person who ran that command can use these.")), flags: 64 } });
+      }
       if (i.data!.custom_id?.startsWith("ap:")) return apply(env, ctx, i);
       if (i.data!.custom_id?.startsWith("ar:")) return decide(env, ctx, i);
       if (i.data!.custom_id?.startsWith("ae:")) return applicationEdit(env, ctx, i);

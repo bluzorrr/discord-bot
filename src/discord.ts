@@ -47,7 +47,7 @@ export interface Interaction {
   prefix?: { messageId: string };
   member?: { user: { id: string; primary_guild?: { identity_guild_id: string | null; identity_enabled: boolean | null } | null }; roles: string[]; permissions: string; joined_at?: string };
   /** The message whose button or menu was used. */
-  message?: { id: string; flags?: number };
+  message?: { id: string; flags?: number; interaction_metadata?: { user: { id: string } }; referenced_message?: { author: { id: string } } | null };
   data?: {
     name: string; custom_id?: string; options?: Option[]; values?: string[];
     components?: { components: { custom_id: string; value: string }[] }[];
@@ -85,6 +85,20 @@ export const PERM = {
 
 // Roles with any of these must never be handed out automatically as level rewards.
 export const DANGEROUS = [1n, 2n, 3n, 4n, 5n, 13n, 17n, 27n, 28n, 29n, 40n].reduce((all, bit) => all | (1n << bit), 0n);
+
+/** For b! commands whose answer has buttons: replying to the command records who it was for. */
+export const replyTo = (i: Interaction) =>
+  i.prefix && ["history", "warnings"].includes(i.data!.name)
+    ? { message_reference: { message_id: i.prefix.messageId, fail_if_not_exists: false }, allowed_mentions: { parse: [] } }
+    : {};
+
+/** Buttons and menus of staff panels, which belong to whoever ran the command. Other buttons are for everyone. */
+const PERSONAL = /^(em|rm|ae|hist|warns):/;
+export function someoneElses(env: Env, i: Interaction): boolean {
+  if (!PERSONAL.test(i.data!.custom_id ?? "")) return false;
+  const by = i.message?.interaction_metadata?.user.id ?? i.message?.referenced_message?.author.id;
+  return !!by && by !== i.member!.user.id && !isOwner(env, i);
+}
 
 export const isOwner = (env: Env, i: Interaction) => !!env.OWNER_ID && i.member?.user.id === env.OWNER_ID.trim();
 
@@ -252,7 +266,7 @@ export async function defer(
   }
   // Discord must receive the first response before it can be edited, hence the short wait.
   const shown = i.prefix
-    ? api<{ id: string }>(env, "POST", `/channels/${i.channel_id}/messages`, { embeds: embeds({ kind: "loading", text: "Working on it..." }) })
+    ? api<{ id: string }>(env, "POST", `/channels/${i.channel_id}/messages`, { embeds: embeds({ kind: "loading", text: "Working on it..." }), ...replyTo(i) })
         .then((m) => `/channels/${i.channel_id}/messages/${m.id}`)
     : wait(1200).then(() => `/webhooks/${env.DISCORD_APPLICATION_ID}/${i.token}/messages/@original`);
   ctx.waitUntil((async () => {

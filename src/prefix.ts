@@ -1,7 +1,7 @@
 /** Runs "b!command ..." chat messages through the same code as the slash commands. */
 import { snipeCommand } from "./snipe.ts";
 import { jailCommand } from "./jail.ts";
-import { type Env, type Interaction, type Option, type PrefixMessage, type Result, api, send, no, sometimes } from "./discord.ts";
+import { type Env, type Interaction, type Option, type PrefixMessage, type Result, api, send, no, sometimes, replyTo } from "./discord.ts";
 import { catalog, type Opt } from "./commands.ts";
 import { helpMenu, commandList } from "./help.ts";
 import { moderationCommand, isModCommand } from "./moderation.ts";
@@ -153,7 +153,7 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
     // With nothing left running, the response itself is the answer. Otherwise it is only the loading notice.
     if (!pending.length) {
       const { data } = (await response.json()) as { data: object };
-      await api(env, "POST", channel, data);
+      await api(env, "POST", channel, { ...data, ...replyTo(i) });
     }
     await Promise.all(pending);
   } catch (err) {
