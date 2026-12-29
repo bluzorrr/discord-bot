@@ -654,6 +654,8 @@ env.TIP_CHANCE = "1";
 await cmdRun("leaderboard", [], anyone);
 await cmdRun("modstats", [{ name: "user", value: "123456789012345700" }]);
 env.TIP_CHANCE = "0";
+await worker.fetch(new Request("https://b/register"), env, {} as any);
+assert.ok(sentOut.some((m) => m.path === "/applications/@me" && m.payload.description === "🌐 https://bluzor.dev/"));
 const helpHtml = await (await worker.fetch(new Request("https://b/help"), env, {} as any)).text();
 assert.match(helpHtml, /\/rate<\/b>[\s\S]*/);
 assert.match(helpHtml, /\/xp set level &lt;user&gt; &lt;level&gt;/);

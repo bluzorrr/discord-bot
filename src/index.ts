@@ -29,6 +29,16 @@ export class Prefix extends WorkerEntrypoint<Env> {
   }
 }
 
+const WEBSITE = "https://bluzor.dev/";
+
+/** Puts the website in the bot's About Me. Bots can't have profile buttons, so a link is what there is. */
+async function linkWebsite(env: Env): Promise<void> {
+  const { description } = await api<{ description?: string }>(env, "GET", "/applications/@me");
+  if (description?.includes("bluzor.dev")) return;
+  const next = [description, `🌐 ${WEBSITE}`].filter(Boolean).join("\n\n");
+  if (next.length <= 400) await api(env, "PATCH", "/applications/@me", { description: next }); // Discord's limit
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(req.url);
@@ -37,6 +47,7 @@ export default {
       try {
         await api(env, "PUT", `/applications/${env.DISCORD_APPLICATION_ID}/commands`, commands);
         await gateway(env).ensure(true);
+        await linkWebsite(env).catch((err) => console.error(err)); // the commands still count if this fails
       } catch (err) {
         console.error(err);
         return new Response("Registration failed. Check the secrets and the Worker logs.", { status: 500 });
