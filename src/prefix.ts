@@ -95,7 +95,7 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   }
 
   // These use boxes, menus and autocomplete, which only slash commands have.
-  if (["embed", "set", "disable", "test", "reset", "honeypot", "application", "autoresponder", "starboard"].includes(name)) return answer(no(`Use \`/${name}\` for this one.`));
+  if (["embed", "set", "disable", "test", "reset", "honeypot", "application", "autoresponder", "starboard", "rate"].includes(name)) return answer(no(`Use \`/${name}\` for this one.`));
 
   let options: Option[] | null;
   if (name === "gw") {

@@ -10,6 +10,7 @@ import { messageCommand, embedComponent, embedAutocomplete, greetingForm, MESSAG
 import { imageLinkCommand } from "./imagelink.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
+import { rateForm, rateSubmit } from "./rate.ts";
 import { autoresponderCommand, autoresponderAutocomplete } from "./autoresponder.ts";
 import { snipeCommand } from "./snipe.ts";
 import { starboardCommand } from "./starboard.ts";
@@ -73,6 +74,7 @@ export default {
       if (i.data!.custom_id?.startsWith("msg:")) return greetingForm(env, i);
       if (i.data!.custom_id === "verify:start") return signIn(env, i, url.origin);
       if (i.data!.custom_id?.startsWith("gw:")) return giveawayComponent(env, ctx, i);
+      if (i.data!.custom_id === "rate:save") return rateSubmit(env, ctx, i);
       if (i.data!.custom_id?.startsWith("hist:")) return historyButton(env, ctx, i);
       if (i.data!.custom_id?.startsWith("warns:")) return warningsButton(env, ctx, i);
       if (i.data!.custom_id?.startsWith("xp:")) return xpButton(env, i);
@@ -88,6 +90,7 @@ export default {
     if (name === "starboard") return starboardCommand(env, ctx, i);
     if (name === "snipe") return snipeCommand(env, ctx, i);
     if (name === "jail") return jailCommand(env, ctx, i);
+    if (name === "rate") return rateForm();
     if (name === "gif") return gifCommand(env, ctx, i);
     if (MESSAGE_COMMANDS.includes(name)) return messageCommand(env, ctx, i);
     if (name === "imagelink") return imageLinkCommand(env, ctx, i);

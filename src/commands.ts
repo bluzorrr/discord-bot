@@ -175,6 +175,7 @@ export const catalog: Command[] = [
     { ...textChannel(false), channel_types: [0, 5] },
   ]),
   cmd("Messages", "variables", "Shows the variables you can use in messages.", ""),
+  cmd("General", "rate", "Rate this bot and leave feedback.", ""),
   cmd("General", "imagelink", "Turns an image into a Discord link.", "", [{ type: 11, name: "file", description: "Image", required: true }]),
   cmd("General", "serverinfo", "Shows information about this server.", ""),
   cmd("General", "membercount", "Shows how many members the server has.", ""),

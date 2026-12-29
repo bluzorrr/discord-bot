@@ -637,6 +637,20 @@ assert.match(text(await two2("starboard", "disable")), /off/);
 env.FAST_MS = "0";
 delete env.OWNER_ID;
 
+// rating: anyone can, shown out of 5, feedback goes to the owner
+delete env.FAST_MS;
+env.OWNER_ID = "boss";
+const anyone = { user: "123456789012345700", roles: [], permissions: "0" };
+const ratingForm = await cmdRun("rate", [], anyone);
+assert.equal(ratingForm.type, 9);
+assert.equal(ratingForm.data.components[0].component.options.length, 10);
+const rate = (score: string, who = anyone) => interact(5, { custom_id: "rate:save", components: [{ type: 18, component: { custom_id: "score", value: score } }, { type: 18, component: { custom_id: "feedback", value: "love it" } }] }, who);
+assert.match(text(await rate("10")), /5\.0\/5\.0/);
+assert.match(text(await rate("1")), /change it <t:/);
+assert.match(read(sentOut.findLast((m) => m.path === "/channels/dm/messages")!.payload), /love it/);
+delete env.OWNER_ID;
+env.FAST_MS = "0";
+
 // case lookup, role creation and image links
 const caseId = d1.prepare("SELECT id FROM cases WHERE action='ban' ORDER BY rowid DESC").get()?.id as string | undefined
   ?? (await run("ban", u("victim"))).match(/Case: (\w{8})/)![1];
