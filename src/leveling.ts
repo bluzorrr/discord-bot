@@ -1,5 +1,5 @@
 import { levelFor, xpAt } from "./xp.ts";
-import { type Env, type Interaction, api, defer, reply, has, ok, no, note, embeds, pager, avatarUrl, type Result, type User, optionMap, PERM, DANGEROUS } from "./discord.ts";
+import { type Env, type Interaction, api, defer, reply, has, ok, no, note, embeds, pager, avatarUrl, type Result, type User, optionMap, PERM, DANGEROUS, sometimes } from "./discord.ts";
 
 export const gateway = (env: Env) => env.GATEWAY.get(env.GATEWAY.idFromName("main"));
 
@@ -13,7 +13,7 @@ export async function levelingCommand(env: Env, ctx: ExecutionContext, i: Intera
     return defer(env, ctx, i, async () => {
       const [u, r] = await Promise.all([api<User>(env, "GET", `/users/${target}`), bot.rank(guild, target)]);
       const data = await bot.drawRank({ name: u.username, avatar: avatarUrl(u), level: r.level, into: r.into, need: r.need, place: r.place });
-      return { kind: "bare", text: "", file: { name: "rank.png", data } };
+      return { kind: "bare", text: "", file: { name: "rank.png", data }, tip: sometimes(env) };
     });
   }
   if (name === "leaderboard") return defer(env, ctx, i, () => leaderboardPage(env, guild, 0));
@@ -132,6 +132,7 @@ export async function leaderboardPage(env: Env, guild: string, page: number): Pr
     footer: `Overall XP • Page ${at + 1}/${pages}`,
     file: { name: "leaderboard.png", data: await bot.drawLeaderboard(entries) },
     components: pager(at, pages, (p) => `lb:${p}`),
+    tip: sometimes(env),
   };
 }
 

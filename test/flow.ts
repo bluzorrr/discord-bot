@@ -2,6 +2,7 @@ import assert from "node:assert";
 import { readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker, { Gateway } from "../src/index.ts";
+import { body, layout, embeds } from "../src/discord.ts";
 import * as xp from "../src/xp.ts";
 import { runPrefix } from "../src/prefix.ts";
 import { INSULTS } from "../src/automod.ts";
@@ -76,7 +77,7 @@ globalThis.fetch = (async (url: string, init: any) => {
 
 const pair = (await crypto.subtle.generateKey({ name: "Ed25519" }, true, ["sign", "verify"])) as CryptoKeyPair;
 const hex = (b: ArrayBuffer) => Buffer.from(b).toString("hex");
-const env: any = { DB, FAST_MS: "0", DISCORD_TOKEN: "x", DISCORD_APPLICATION_ID: "app", DISCORD_PUBLIC_KEY: hex(await crypto.subtle.exportKey("raw", pair.publicKey)) };
+const env: any = { DB, FAST_MS: "0", TIP_CHANCE: "0", DISCORD_TOKEN: "x", DISCORD_APPLICATION_ID: "app", DISCORD_PUBLIC_KEY: hex(await crypto.subtle.exportKey("raw", pair.publicKey)) };
 const bot = new Gateway({ storage } as any, env);
 env.GATEWAY = { idFromName: () => 1, get: () => bot };
 env.SELF = { run: (m: any) => runPrefix(env, m) };
@@ -648,7 +649,16 @@ const rate = (score: string, who = anyone) => interact(5, { custom_id: "rate:sav
 assert.match(text(await rate("10")), /5\.0\/5\.0/);
 assert.match(text(await rate("1")), /change it <t:/);
 assert.match(read(sentOut.findLast((m) => m.path === "/channels/dm/messages")!.payload), /love it/);
-assert.deepEqual(sent.findLast((m: any) => m.op === 3)?.d.activities, [{ type: 4, name: "Custom Status", state: "⭐| 5.0/5.0" }]);
+assert.deepEqual(sent.findLast((m: any) => m.op === 3)?.d.activities, [{ type: 4, name: "Custom Status", state: "⭐| 5.0" }]);
+env.TIP_CHANCE = "1";
+await cmdRun("leaderboard", [], anyone);
+await cmdRun("modstats", [{ name: "user", value: "123456789012345700" }]);
+env.TIP_CHANCE = "0";
+const helpHtml = await (await worker.fetch(new Request("https://b/help"), env, {} as any)).text();
+assert.match(helpHtml, /\/rate<\/b>[\s\S]*/);
+assert.match(helpHtml, /\/xp set level &lt;user&gt; &lt;level&gt;/);
+for (const tipped of [body({ kind: "bare", text: "hi", tip: true }).content, JSON.stringify(layout({ kind: "plain", text: "x", tip: true })), JSON.stringify(embeds({ kind: "success", text: "x", tip: true }))]) assert.match(tipped, /\/rate/);
+assert.doesNotMatch(JSON.stringify(embeds({ kind: "success", text: "x" })), /\/rate/);
 delete env.OWNER_ID;
 env.FAST_MS = "0";
 

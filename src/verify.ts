@@ -87,12 +87,12 @@ export async function signIn(env: Env, i: Interaction, origin: string): Promise<
 
 // --- web pages
 
-const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+export const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 
 export function page(title: string, body: string, status = 200): Response {
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(title)}</title>
-<style>body{margin:0;background:#232428;color:#dbdee1;font:16px/1.6 system-ui,sans-serif;padding:32px 16px}main{max-width:620px;margin:auto}h1{color:#fff;font-size:26px;border-bottom:4px solid #3fbfbb;padding-bottom:8px}h2{color:#fff;font-size:18px;margin-top:28px}a{color:#3fbfbb}button{background:#3fbfbb;color:#111;border:0;border-radius:8px;padding:12px 22px;font:600 16px system-ui;cursor:pointer}</style>
+<style>body{margin:0;background:#232428;color:#dbdee1;font:16px/1.6 system-ui,sans-serif;padding:32px 16px}main{max-width:620px;margin:auto}h1{color:#fff;font-size:26px;border-bottom:4px solid #3fbfbb;padding-bottom:8px}h2{color:#fff;font-size:18px;margin-top:28px}a{color:#3fbfbb}details{background:#2b2d31;border-radius:8px;padding:10px 14px;margin:8px 0}summary{cursor:pointer}details b{color:#fff}code{background:#1e1f22;border-radius:4px;padding:2px 5px;overflow-wrap:anywhere}button{background:#3fbfbb;color:#111;border:0;border-radius:8px;padding:12px 22px;font:600 16px system-ui;cursor:pointer}</style>
 <main><h1>${escape(title)}</h1>${body}</main></html>`, {
     status,
     headers: {
@@ -165,7 +165,7 @@ export async function robloxConfirm(env: Env, req: Request): Promise<Response> {
 const CONTACT = "send a direct message to <b>bluzor.</b> on Discord";
 
 export const homePage = () => page("Discord bot",
-  `<p>A Discord bot for moderation, leveling, giveaways and Roblox verification.</p><p><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>`);
+  `<p>A Discord bot for moderation, leveling, giveaways and Roblox verification.</p><p><a href="/help">Commands</a> · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>`);
 
 export const privacyPage = () => page("Privacy policy", `<p>Last updated: 29 December 2026.</p>
 <h2>Roblox sign-in</h2><p>If you use <b>/verify</b>, Roblox tells the bot your Roblox user ID and username. The bot stores them with your Discord user ID and the server's ID. It never sees your Roblox password. The sign-in token is used once to read those two details and is not stored. Unfinished sign-ins expire after 10 minutes.</p>

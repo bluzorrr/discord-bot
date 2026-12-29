@@ -10,7 +10,7 @@ const totals = async (env: Env) => (await env.DB.prepare("SELECT AVG(score) AS a
 /** What the bot's status says; empty until someone has rated it. */
 export async function ratingStatus(env: Env): Promise<string> {
   const { average, n } = await totals(env);
-  return n ? `⭐| ${outOfFive(average)}` : "";
+  return n ? `⭐| ${(average / 2).toFixed(1)}` : "";
 }
 
 export function rateForm(): Response {

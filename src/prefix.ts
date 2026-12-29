@@ -1,7 +1,7 @@
 /** Runs "b!command ..." chat messages through the same code as the slash commands. */
 import { snipeCommand } from "./snipe.ts";
 import { jailCommand } from "./jail.ts";
-import { type Env, type Interaction, type Option, type PrefixMessage, type Result, api, send, no } from "./discord.ts";
+import { type Env, type Interaction, type Option, type PrefixMessage, type Result, api, send, no, sometimes } from "./discord.ts";
 import { catalog, type Opt } from "./commands.ts";
 import { helpMenu, commandList } from "./help.ts";
 import { moderationCommand, isModCommand } from "./moderation.ts";
@@ -91,7 +91,7 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
 
   if (name === "help") {
     const found = catalog.find((c) => c.name === words[0]?.toLowerCase().replace(/^b!|^\//, ""));
-    return answer(found ? helpMenu(found) : commandList());
+    return answer(found ? helpMenu(found) : { ...commandList(), tip: sometimes(env) });
   }
 
   // These use boxes, menus and autocomplete, which only slash commands have.

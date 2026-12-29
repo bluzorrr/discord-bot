@@ -11,6 +11,7 @@ import { imageLinkCommand } from "./imagelink.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
 import { rateForm, rateSubmit } from "./rate.ts";
+import { helpPage } from "./helppage.ts";
 import { autoresponderCommand, autoresponderAutocomplete } from "./autoresponder.ts";
 import { snipeCommand } from "./snipe.ts";
 import { starboardCommand } from "./starboard.ts";
@@ -44,6 +45,7 @@ export default {
       return new Response(`Commands registered. Image cards: ${images}.`);
     }
     if (req.method === "GET") {
+      if (url.pathname === "/help") return helpPage();
       if (url.pathname === "/privacy") return privacyPage();
       if (url.pathname === "/terms") return termsPage();
       if (url.pathname === "/roblox/callback") return robloxCallback(env, url);

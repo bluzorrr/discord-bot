@@ -8,6 +8,8 @@ export interface Env {
   DISCORD_APPLICATION_ID: string;
   DISCORD_PUBLIC_KEY: string;
   OWNER_ID?: string;
+  /** Tests only: how often the /rate tip shows, 0 to 1. */
+  TIP_CHANCE?: string;
   /** Tests only: how long a command may take before the loading embed shows. */
   FAST_MS?: string;
   ROBLOX_CLIENT_ID?: string;
@@ -119,7 +121,13 @@ export interface Result {
   components?: unknown[];
   /** The member a bare message should ping. */
   ping?: string;
+  /** Adds the line about /rate. */
+  tip?: boolean;
 }
+
+const RATE_TIP = "-# You can use **/rate** to rate the bot and share feedback.";
+/** True now and then, so the tip turns up on some messages rather than all of them. */
+export const sometimes = (env: Env) => Math.random() < Number(env.TIP_CHANCE ?? 0.2);
 
 export const ok = (text: string, recent?: string): Result => ({ kind: "success", text, recent });
 export const no = (text: string): Result => ({ kind: "fail", text });
@@ -128,7 +136,7 @@ export const note = (text: string, recent?: string): Result => ({ kind: "notice"
 /** Every message the bot sends is built here. */
 export const embeds = (r: Result) => [
   {
-    ...(r.text && { description: (STYLES[r.kind].emoji + r.text).slice(0, 4096) }),
+    ...((r.text || r.tip) && { description: [r.text && STYLES[r.kind].emoji + r.text, r.tip && RATE_TIP].filter(Boolean).join("\n").slice(0, 4096) }),
     color: STYLES[r.kind].color,
     ...(r.title && { title: r.title }),
     ...(r.author && { author: r.author }),
@@ -160,6 +168,7 @@ export function layout(r: Result): object[] {
   if (picture) inside.push({ type: 12, items: [{ media: { url: picture } }] });
   const foot = [r.footer, r.timestamp && `<t:${Math.floor(Date.parse(r.timestamp) / 1000)}:f>`].filter(Boolean).join(" • ");
   if (foot) inside.push(divider(), textBlock(`-# ${foot}`));
+  if (r.tip) inside.push(textBlock(RATE_TIP));
   return [
     { type: 17, accent_color: r.color ?? STYLES[r.kind].color, components: inside },
     ...(r.recent ? [{ type: 17, accent_color: STYLES.notice.color, components: [textBlock(`${STYLES.notice.emoji}**Actions on this user in the last 24 hours**\n${r.recent}`.slice(0, 1900))] }] : []),
@@ -168,7 +177,7 @@ export function layout(r: Result): object[] {
 
 /** The body of a message for a result. `v2` forces the V2 look, which a V2 message can never drop. */
 export function body(r: Result, v2 = r.kind === "plain"): Record<string, any> {
-  if (r.kind === "bare") return { content: r.text, embeds: [], components: [], allowed_mentions: { parse: [], ...(r.ping && { users: [r.ping] }) } };
+  if (r.kind === "bare") return { content: [r.text, r.tip && RATE_TIP].filter(Boolean).join("\n"), embeds: [], components: [], allowed_mentions: { parse: [], ...(r.ping && { users: [r.ping] }) } };
   if (v2) return { flags: V2, components: [...layout(r), ...(r.components ?? [])], allowed_mentions: { parse: [] } };
   return { content: "", embeds: embeds(r), components: r.components ?? [], allowed_mentions: { parse: [] } };
 }

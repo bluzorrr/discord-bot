@@ -1,7 +1,7 @@
 import { automod } from "./automod.ts";
 import { roleCommand, ROLE_COMMANDS } from "./roles.ts";
 import { release } from "./jail.ts";
-import { type Env, type Interaction, api, defer, reply, has, isOwner, ok, no, note, embeds, send, type Result, type User, avatarUrl, pager, optionMap, PERM } from "./discord.ts";
+import { type Env, type Interaction, api, defer, reply, has, isOwner, ok, no, note, embeds, send, type Result, type User, avatarUrl, pager, optionMap, PERM, sometimes } from "./discord.ts";
 
 interface Role { id: string; position: number }
 
@@ -49,7 +49,7 @@ export async function logCase(env: Env, i: Interaction, result: Result, reason?:
   if (!row) return;
   // A broken log channel must not make a finished action look failed.
   await api(env, "POST", `/channels/${row.log_channel_id}/messages`, {
-    embeds: embeds({ kind: result.kind, text: `${result.text}${reason ? `\n**Reason:** ${reason}` : ""}\nBy <@${i.member!.user.id}>` }), allowed_mentions: { parse: [] },
+    embeds: embeds({ kind: result.kind, tip: sometimes(env), text: `${result.text}${reason ? `\n**Reason:** ${reason}` : ""}\nBy <@${i.member!.user.id}>` }), allowed_mentions: { parse: [] },
   }).catch((err) => console.error(err));
 }
 
@@ -216,6 +216,7 @@ export async function historyPage(env: Env, guild: string, period: string, page:
     blocks: total ? [kinds.map((k) => `${ACTIONS[k.action] ?? k.action}: **${k.n}**`).join(" • ")] : undefined,
     footer: `${total} case(s) • Page ${at + 1}/${pages}`,
     components: pager(at, pages, (p) => `hist:${period}:${p}`),
+    tip: sometimes(env),
   };
 }
 
@@ -242,6 +243,7 @@ export async function warningsPage(env: Env, guild: string, user: string, page: 
     text: list.join("\n\n") || "No active warnings.",
     footer: `Page ${at + 1}/${pages}`,
     recent: at === 0 ? await recent(env, guild, user) : undefined,
+    tip: sometimes(env),
     components: pager(at, pages, (p) => `warns:${user}:${p}`),
   };
 }
@@ -266,6 +268,7 @@ async function modStats(env: Env, guild: string, moderator: string): Promise<Res
     blocks: rows.map(([label, actions]) => `**${label}**\n${periods.map(([period, since]) => `${period[0].toUpperCase() + period.slice(1)}: **${count(actions, since)}**`).join(" • ")}`),
     footer: `ID: ${moderator}`,
     timestamp: new Date().toISOString(),
+    tip: sometimes(env),
   };
 }
 

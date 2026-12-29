@@ -1,5 +1,5 @@
 /** /serverinfo and /membercount, open to every member. */
-import { type Env, type Interaction, type Result, api, defer } from "./discord.ts";
+import { type Env, type Interaction, type Result, api, defer, sometimes } from "./discord.ts";
 
 interface Server {
   id: string; name: string; icon: string | null; owner_id: string; roles: unknown[];
@@ -13,7 +13,7 @@ const createdAt = (id: string) => Number((BigInt(id) >> 22n) + 1420070400000n) /
 
 async function memberCount(env: Env, guild: string): Promise<Result> {
   const s = await server(env, guild);
-  return { kind: "plain", title: s.name, text: `**Members:** ${s.approximate_member_count}`, thumb: icon(s) };
+  return { kind: "plain", title: s.name, text: `**Members:** ${s.approximate_member_count}`, thumb: icon(s), tip: sometimes(env) };
 }
 
 async function serverInfo(env: Env, guild: string): Promise<Result> {
@@ -27,6 +27,7 @@ async function serverInfo(env: Env, guild: string): Promise<Result> {
   const boosts = s.premium_subscription_count ?? 0;
   const made = /^\d{17,20}$/.test(s.id) ? createdAt(s.id) : 0;
   return {
+    tip: sometimes(env),
     kind: "plain",
     title: s.name,
     text: `**Owner:** ${owner.username}\n**Members:** ${s.approximate_member_count}\n**Roles:** ${s.roles.length}`,

@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { type Env, type User, type PrefixMessage, api, send, avatarUrl } from "./discord.ts";
+import { type Env, type User, type PrefixMessage, api, send, avatarUrl, sometimes } from "./discord.ts";
 import * as xp from "./xp.ts";
 import { createJobs, startJob, runJob } from "./bulk.ts";
 import * as gw from "./gwstore.ts";
@@ -420,7 +420,7 @@ export class Gateway extends DurableObject<Env> {
           .then(async (u) => ({ name: "levelup.png", data: await levelUpCard(avatarUrl(u), p.level - 1, p.level) }))
           .catch((err) => (console.error(err), undefined));
         await send(this.env, "POST", `/channels/${p.channel_id}/messages`, {
-          kind: "bare", text: `<@${p.user_id}> has reached level **${p.level}**. GG!`, ping: p.user_id, file,
+          kind: "bare", text: `<@${p.user_id}> has reached level **${p.level}**. GG!`, ping: p.user_id, file, tip: sometimes(this.env),
         });
       } catch (err) {
         console.error(err);
