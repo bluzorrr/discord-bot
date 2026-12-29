@@ -5,14 +5,19 @@ import { createJobs, startJob, runJob } from "./bulk.ts";
 import * as gw from "./gwstore.ts";
 import { greet, type Greeting } from "./messages.ts";
 import { spring, daily, type Trap, type Hit } from "./honeypot.ts";
+import { respond, matches, type Responder } from "./autoresponder.ts";
+import * as sn from "./snipe.ts";
+import { star, sameEmoji, type Board } from "./starboard.ts";
+import { rejail } from "./jail.ts";
 import { levelUpCard, leaderboardCard, rankCard, type Entry, type Rank } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
 const MESSAGES = 1 << 9; // guild messages
 const CONTENT = 1 << 15; // their text, needed for b! commands; must be switched on in the Developer Portal
+const REACTIONS = 1 << 10; // for /snipe reaction and the starboard
 const MEMBERS = 1 << 1; // member joins; must be switched on in the Developer Portal
 // Tried in order: each time Discord refuses a switched-off intent, the next set is used.
-const INTENTS = [MESSAGES | CONTENT | MEMBERS, MESSAGES | CONTENT, MESSAGES | MEMBERS, MESSAGES];
+const INTENTS = [MESSAGES | CONTENT | MEMBERS, MESSAGES | CONTENT, MESSAGES | MEMBERS, MESSAGES].map((set) => set | REACTIONS);
 const FATAL = [4004, 4010, 4011, 4012, 4013, 4014];
 const TICK = 30_000;
 
@@ -27,6 +32,9 @@ export class Gateway extends DurableObject<Env> {
   private acked = true;
   private connecting = false;
   private traps = new Set<string>(); // honeypot channels, kept here so each message needs no database read
+  private responders = new Map<string, Responder[]>();
+  private boards = new Map<string, Board>();
+  private answered = new Map<string, number>(); // so one trigger can't be spammed in a channel
   private sprung = new Map<string, number>(); // who was just caught, so a burst of spam counts once
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -34,6 +42,10 @@ export class Gateway extends DurableObject<Env> {
     xp.createTables(this.ctx.storage.sql);
     createJobs(this.ctx.storage.sql);
     gw.createGiveawayTables(this.ctx.storage.sql);
+    sn.createSnipeTables(this.ctx.storage.sql);
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS replies (id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT, at INTEGER)");
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS starring (message_id TEXT PRIMARY KEY, job TEXT)");
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS hiding (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, role_id TEXT, channel_id TEXT)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS greets (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, kind TEXT, user TEXT, at INTEGER)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS hits (id INTEGER PRIMARY KEY AUTOINCREMENT, hit TEXT, at INTEGER)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS commands (id INTEGER PRIMARY KEY AUTOINCREMENT, message TEXT, at INTEGER)");
@@ -56,6 +68,7 @@ export class Gateway extends DurableObject<Env> {
     await this.ctx.storage.setAlarm(Date.now() + TICK);
     // Before connecting, so no message arrives ahead of the list.
     const due = await this.trapsChanged().catch((err) => (console.error(err), []));
+    await this.watchChanged().catch((err) => console.error(err));
     const retryAt = (await this.ctx.storage.get<number>("retryAt")) ?? 0;
     if (!this.ws && Date.now() >= retryAt) await this.open().catch((err) => this.status("error", String(err)));
     if (this.seq !== null && this.seq !== (await this.ctx.storage.get("seq"))) await this.ctx.storage.put("seq", this.seq);
@@ -63,6 +76,10 @@ export class Gateway extends DurableObject<Env> {
     for (const trap of due.slice(0, 2)) await daily(this.env, trap).catch((err) => console.error(err));
     await this.runCommands();
     await this.runGreets();
+    await this.runReplies();
+    await this.runStars();
+    await this.runHiding();
+    sn.forgetOld(this.ctx.storage.sql);
     await this.flush();
     // Bulk role jobs come back sooner than the normal tick.
     if (await runJob(this.env, this.ctx.storage.sql)) await this.ctx.storage.setAlarm(Date.now() + 10_000);
@@ -75,6 +92,55 @@ export class Gateway extends DurableObject<Env> {
     const { results } = await this.env.DB.prepare("SELECT * FROM honeypots").all<Trap>();
     this.traps = new Set(results.map((t) => t.channel_id));
     return results.filter((t) => t.daily_at <= Date.now() && /"(warmer|name|chaos)"/.test(t.options));
+  }
+
+  /** Reloads the autoresponders and starboards. */
+  async watchChanged(): Promise<void> {
+    const { results } = await this.env.DB.prepare("SELECT * FROM responders").all<Responder>();
+    this.responders = new Map();
+    for (const r of results) this.responders.set(r.guild_id, [...(this.responders.get(r.guild_id) ?? []), r]);
+    const boards = await this.env.DB.prepare("SELECT * FROM starboards").all<Board>();
+    this.boards = new Map(boards.results.map((b) => [b.guild_id, b]));
+  }
+
+  snipe(channel: string, kind: sn.SnipeKind) { return sn.lastSnipe(this.ctx.storage.sql, channel, kind); }
+
+  async hideChannels(guild: string, role: string, channels: string[]): Promise<void> {
+    this.ctx.storage.sql.exec("DELETE FROM hiding WHERE guild_id = ?", guild);
+    for (const id of channels) this.ctx.storage.sql.exec("INSERT INTO hiding (guild_id, role_id, channel_id) VALUES (?, ?, ?)", guild, role, id);
+    await this.wakeBy(Date.now());
+  }
+
+  private async runHiding(): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const queued = sql.exec("SELECT * FROM hiding ORDER BY id LIMIT 8").toArray() as any[];
+    for (const h of queued) {
+      sql.exec("DELETE FROM hiding WHERE id = ?", h.id);
+      // No seeing, sending or joining voice.
+      await api(this.env, "PUT", `/channels/${h.channel_id}/permissions/${h.role_id}`, { type: 0, allow: "0", deny: String((1n << 10n) | (1n << 11n) | (1n << 20n)) }, "Jail setup")
+        .catch((err) => console.error(err));
+    }
+    if (queued.length === 8) await this.wakeBy(Date.now() + 5000);
+  }
+
+  private async runReplies(): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const queued = sql.exec("SELECT * FROM replies ORDER BY id LIMIT 4").toArray() as any[];
+    for (const r of queued) {
+      sql.exec("DELETE FROM replies WHERE id = ?", r.id);
+      if (Date.now() - r.at < 60_000) await respond(this.env, JSON.parse(r.job)).catch((err) => console.error(err));
+    }
+    if (queued.length === 4) await this.wakeBy(Date.now() + 2000);
+  }
+
+  private async runStars(): Promise<void> {
+    const sql = this.ctx.storage.sql;
+    const queued = sql.exec("SELECT * FROM starring LIMIT 3").toArray() as any[];
+    for (const s of queued) {
+      sql.exec("DELETE FROM starring WHERE message_id = ?", s.message_id);
+      await star(this.env, JSON.parse(s.job)).catch((err) => console.error(err));
+    }
+    if (queued.length === 3) await this.wakeBy(Date.now() + 3000);
   }
 
   private async runHits(): Promise<void> {
@@ -132,7 +198,7 @@ export class Gateway extends DurableObject<Env> {
   }
 
   private async intents(): Promise<number> {
-    return INTENTS[(await this.ctx.storage.get<number>("step")) ?? 0] ?? MESSAGES;
+    return INTENTS[(await this.ctx.storage.get<number>("step")) ?? 0] ?? (MESSAGES | REACTIONS);
   }
 
   private async offNote(): Promise<string> {
@@ -273,7 +339,18 @@ export class Gateway extends DurableObject<Env> {
     } else if (t === "RESUMED") {
       await this.status("connected", "resumed");
     } else if (t === "GUILD_MEMBER_ADD") {
+      await rejail(this.env, d.guild_id, d.user.id).catch((err) => console.error(err));
       if (!d.user.bot) await this.queueGreet(d.guild_id, "greet", d.user);
+    } else if (t === "MESSAGE_DELETE" || t === "MESSAGE_UPDATE") {
+      sn.watchSnipes(this.ctx.storage.sql, t, d);
+    } else if (t === "MESSAGE_REACTION_ADD" || t === "MESSAGE_REACTION_REMOVE") {
+      sn.watchSnipes(this.ctx.storage.sql, t, d);
+      const board = this.boards.get(d.guild_id);
+      if (board && sameEmoji(board, d.emoji)) {
+        const job = { guild_id: d.guild_id, channel_id: d.channel_id, message_id: d.message_id };
+        this.ctx.storage.sql.exec("INSERT OR REPLACE INTO starring (message_id, job) VALUES (?, ?)", d.message_id, JSON.stringify(job));
+        await this.wakeBy(Date.now() + 2000); // a short wait gathers several reactions into one update
+      }
     } else if (t === "MESSAGE_CREATE" && d.type >= 8 && d.type <= 11) {
       // Discord's own "someone boosted the server" notices.
       if (d.guild_id) await this.queueGreet(d.guild_id, "boost", d.author);
@@ -287,6 +364,7 @@ export class Gateway extends DurableObject<Env> {
       this.ctx.storage.sql.exec("INSERT INTO hits (hit, at) VALUES (?, ?)", JSON.stringify(hit), Date.now());
       await this.ctx.storage.setAlarm(Date.now());
     } else if (t === "MESSAGE_CREATE") {
+      sn.watchSnipes(this.ctx.storage.sql, t, d);
       if (d.guild_id && !d.author.bot && !d.webhook_id && (d.type === 0 || d.type === 19)) {
         gw.countMessage(this.ctx.storage.sql, d.guild_id, d.author.id); // for giveaway requirements
         let work = xp.addMessage(this.ctx.storage.sql, d.guild_id, d.author.id, d.channel_id);
@@ -297,6 +375,15 @@ export class Gateway extends DurableObject<Env> {
           };
           this.ctx.storage.sql.exec("INSERT INTO commands (message, at) VALUES (?, ?)", JSON.stringify(message), Date.now());
           work = true;
+        } else {
+          const found = this.responders.get(d.guild_id)?.find((r) => matches(r, d.content ?? ""));
+          const key = found && `${d.channel_id}:${found.trigger}`;
+          if (found && Date.now() - (this.answered.get(key!) ?? 0) >= 5000) {
+            this.answered.set(key!, Date.now());
+            const job = { guild_id: d.guild_id, channel_id: d.channel_id, message_id: d.id, user: d.author, response: found.response };
+            this.ctx.storage.sql.exec("INSERT INTO replies (job, at) VALUES (?, ?)", JSON.stringify(job), Date.now());
+            work = true;
+          }
         }
         if (work) await this.ctx.storage.setAlarm(Date.now()); // handle it now, not at the next tick
       }

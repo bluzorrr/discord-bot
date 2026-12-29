@@ -1,5 +1,6 @@
 import { automod } from "./automod.ts";
 import { roleCommand, ROLE_COMMANDS } from "./roles.ts";
+import { release } from "./jail.ts";
 import { type Env, type Interaction, api, defer, reply, has, isOwner, ok, no, note, embeds, send, type Result, type User, avatarUrl, pager, optionMap, PERM } from "./discord.ts";
 
 interface Role { id: string; position: number }
@@ -12,12 +13,15 @@ const PERMISSIONS: Record<string, bigint> = {
   ...Object.fromEntries(ROLE_COMMANDS.map((c) => [c, PERM.MANAGE_ROLES])),
   setnick: PERM.MANAGE_NICKNAMES | PERM.MODERATE,
   view: PERM.BAN | PERM.KICK | PERM.MODERATE,
+  jail: PERM.MODERATE, unjail: PERM.MODERATE,
+  history: PERM.MODERATE | PERM.BAN | PERM.KICK,
   "revert-case": 0n, // checked against the case's own action
 };
-export const isModCommand = (name: string) => name in PERMISSIONS && name !== "softban"; // only the honeypot softbans
+// softban, jail and unjail are kinds of case, not commands answered here.
+export const isModCommand = (name: string) => name in PERMISSIONS && !["softban", "jail", "unjail"].includes(name);
 
 /** Returns why the caller may not act on the target, or null if they may. */
-async function blocked(env: Env, i: Interaction, target: string, botMustOutrank = false): Promise<string | null> {
+export async function blocked(env: Env, i: Interaction, target: string, botMustOutrank = false): Promise<string | null> {
   if (target === i.member!.user.id) return "You can't do that to yourself.";
   if (target === env.DISCORD_APPLICATION_ID) return "I can't do that to myself.";
   const guild = await api<{ owner_id: string; roles: Role[] }>(env, "GET", `/guilds/${i.guild_id}`);
@@ -40,7 +44,7 @@ async function blocked(env: Env, i: Interaction, target: string, botMustOutrank 
   return null;
 }
 
-async function log(env: Env, i: Interaction, result: Result, reason?: string): Promise<void> {
+export async function logCase(env: Env, i: Interaction, result: Result, reason?: string): Promise<void> {
   const row = await env.DB.prepare("SELECT log_channel_id FROM mod_config WHERE guild_id = ?").bind(i.guild_id).first<{ log_channel_id: string }>();
   if (!row) return;
   // A broken log channel must not make a finished action look failed.
@@ -52,7 +56,7 @@ async function log(env: Env, i: Interaction, result: Result, reason?: string): P
 interface Case { id: string; guild_id: string; user_id: string; mod_id: string; action: string; reason: string; data: string | null; created_at: number; expires_at: number | null }
 
 const now = () => Math.floor(Date.now() / 1000);
-const newCaseId = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const newCaseId = () => [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 /** Days a warning lasts in this server; 0 means forever. */
 async function warnDays(env: Env, guild: string): Promise<number> {
@@ -60,7 +64,7 @@ async function warnDays(env: Env, guild: string): Promise<number> {
   return row?.warn_days ?? 30;
 }
 
-async function addCase(env: Env, i: Interaction, id: string, user: string, action: string, reason: string, data: unknown, expires: number | null): Promise<void> {
+export async function addCase(env: Env, i: Interaction, id: string, user: string, action: string, reason: string, data: unknown, expires: number | null): Promise<void> {
   await env.DB.prepare("INSERT INTO cases (id, guild_id, user_id, mod_id, action, reason, data, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
     .bind(id, i.guild_id, user, i.member!.user.id, action, reason, data === undefined ? null : JSON.stringify(data), now(), expires).run();
 }
@@ -103,7 +107,7 @@ async function revert(env: Env, i: Interaction, id: string): Promise<Result> {
   if (why) return no(why);
 
   // Undoing an older ban or timeout would also undo whatever came after it.
-  const family = ["ban", "unban"].includes(found.action) ? ["ban", "unban"] : ["timeout", "untimeout"].includes(found.action) ? ["timeout", "untimeout"] : null;
+  const family = ["ban", "unban"].includes(found.action) ? ["ban", "unban"] : ["timeout", "untimeout"].includes(found.action) ? ["timeout", "untimeout"] : ["jail", "unjail"].includes(found.action) ? ["jail", "unjail"] : null;
   if (family) {
     const later = await env.DB.prepare("SELECT id FROM cases WHERE guild_id = ? AND user_id = ? AND action IN (?, ?) AND (created_at, rowid) > (SELECT created_at, rowid FROM cases WHERE id = ?) ORDER BY created_at DESC, rowid DESC LIMIT 1")
       .bind(guild, user, ...family, id).first<{ id: string }>();
@@ -139,6 +143,15 @@ async function revert(env: Env, i: Interaction, id: string): Promise<Result> {
     case "softban":
       outcome = `A softban can't be undone, so send <@${user}> a new invite.`;
       break;
+    case "jail": {
+      const { result } = await release(env, i, user);
+      if (result.kind !== "success") return result;
+      outcome = `<@${user}> is out of jail.`;
+      break;
+    }
+    case "unjail":
+      outcome = `To jail <@${user}> again, use \`/jail add\`.`;
+      break;
     case "clearwarnings":
       for (const w of (data ?? []) as Case[]) {
         await env.DB.prepare("INSERT OR IGNORE INTO cases (id, guild_id, user_id, mod_id, action, reason, created_at, expires_at) VALUES (?, ?, ?, ?, 'warn', ?, ?, ?)")
@@ -154,7 +167,7 @@ async function revert(env: Env, i: Interaction, id: string): Promise<Result> {
 }
 
 const ACTIONS: Record<string, string> = {
-  ban: "Ban", softban: "Softban", unban: "Unban", kick: "Kick", timeout: "Timeout (mute)", untimeout: "Timeout removed", warn: "Warning", clearwarnings: "Warnings cleared",
+  ban: "Ban", softban: "Softban", jail: "Jail", unjail: "Released from jail", unban: "Unban", kick: "Kick", timeout: "Timeout (mute)", untimeout: "Timeout removed", warn: "Warning", clearwarnings: "Warnings cleared",
 };
 
 async function viewCase(env: Env, guild: string, id: string): Promise<Result> {
@@ -180,6 +193,37 @@ async function viewCase(env: Env, guild: string, id: string): Promise<Result> {
 }
 
 const PAGE = 5;
+
+const PERIODS: Record<string, [string, number]> = { daily: ["last 24 hours", 86400], weekly: ["last 7 days", 7 * 86400] };
+
+/** Every case in the server over a day or a week. */
+export async function historyPage(env: Env, guild: string, period: string, page: number): Promise<Result> {
+  const [label, seconds] = PERIODS[period] ?? PERIODS.daily;
+  const since = now() - seconds;
+  const { results: kinds } = await env.DB.prepare("SELECT action, COUNT(*) AS n FROM cases WHERE guild_id = ? AND created_at > ? GROUP BY action ORDER BY n DESC")
+    .bind(guild, since).all<{ action: string; n: number }>();
+  const total = kinds.reduce((sum, k) => sum + k.n, 0);
+  const pages = Math.max(1, Math.ceil(total / PAGE));
+  const at = Math.min(Math.max(page, 0), pages - 1);
+  const { results } = await env.DB.prepare("SELECT * FROM cases WHERE guild_id = ? AND created_at > ? ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?")
+    .bind(guild, since, PAGE, at * PAGE).all<Case>();
+  const list = results.map((c) =>
+    `**${ACTIONS[c.action] ?? c.action}** (Case: ${c.id})\n> <@${c.user_id}> by <@${c.mod_id}> <t:${c.created_at}:R>\n> ${c.reason.slice(0, 200).replaceAll("\n", " ")}`);
+  return {
+    kind: "plain",
+    title: `Moderation history: ${label}`,
+    text: list.join("\n\n") || "No moderation cases.",
+    blocks: total ? [kinds.map((k) => `${ACTIONS[k.action] ?? k.action}: **${k.n}**`).join(" • ")] : undefined,
+    footer: `${total} case(s) • Page ${at + 1}/${pages}`,
+    components: pager(at, pages, (p) => `hist:${period}:${p}`),
+  };
+}
+
+export function historyButton(env: Env, ctx: ExecutionContext, i: Interaction): Response | Promise<Response> {
+  if (!has(env, i, PERMISSIONS.history)) return reply("You don't have permission to use that.");
+  const [, period, page] = i.data!.custom_id!.split(":");
+  return defer(env, ctx, i, () => historyPage(env, i.guild_id!, period, Number(page)), { button: true });
+}
 
 export async function warningsPage(env: Env, guild: string, user: string, page: number): Promise<Result> {
   const active = "guild_id = ? AND user_id = ? AND action = 'warn' AND (expires_at IS NULL OR expires_at > ?)";
@@ -240,7 +284,7 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
 
   return defer(env, ctx, i, async () => {
     const finish = async (result: Result, why?: string) => {
-      await log(env, i, result, why);
+      await logCase(env, i, result, why);
       return result;
     };
     const id = newCaseId();
@@ -326,6 +370,8 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
         const result = await roleCommand(env, i);
         return result.kind === "fail" ? result : finish(result);
       }
+      case "history":
+        return historyPage(env, guild, i.data!.options![0].name, 0);
       case "view":
         return viewCase(env, guild, String(optionMap(i.data!.options![0].options).case_id).trim().toLowerCase());
       case "warnings":

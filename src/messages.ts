@@ -32,7 +32,7 @@ const VARIABLES: [string, string][] = [
 
 const ordinal = (n: number) => `${n}${[, "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] ?? "th"}`;
 
-const server = (env: Env, guild: string) => api<Server>(env, "GET", `/guilds/${guild}?with_counts=true`);
+export const server = (env: Env, guild: string) => api<Server>(env, "GET", `/guilds/${guild}?with_counts=true`);
 
 /** Returns a function that fills in {variables}. It passes over the text once, so a value can't smuggle in another. */
 export function filler(user: User, s: Server): (text: string) => string {

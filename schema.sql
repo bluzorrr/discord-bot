@@ -16,3 +16,8 @@ CREATE TABLE IF NOT EXISTS app_config (guild_id TEXT PRIMARY KEY, max_pending IN
 CREATE TABLE IF NOT EXISTS app_drafts (guild_id TEXT, user_id TEXT, name TEXT, answers TEXT NOT NULL, PRIMARY KEY (guild_id, user_id, name));
 CREATE TABLE IF NOT EXISTS submissions (id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, name TEXT NOT NULL, user_id TEXT NOT NULL, answers TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT, reason TEXT);
 CREATE INDEX IF NOT EXISTS submissions_member ON submissions (guild_id, user_id, status);
+CREATE TABLE IF NOT EXISTS responders (guild_id TEXT, trigger TEXT, response TEXT NOT NULL, mode TEXT NOT NULL, PRIMARY KEY (guild_id, trigger));
+CREATE TABLE IF NOT EXISTS starboards (guild_id TEXT PRIMARY KEY, channel_id TEXT NOT NULL, emoji TEXT NOT NULL, needed INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS stars (message_id TEXT PRIMARY KEY, post_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS jail_config (guild_id TEXT PRIMARY KEY, role_id TEXT NOT NULL, channel_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS jailed (guild_id TEXT, user_id TEXT, roles TEXT NOT NULL, reason TEXT NOT NULL, mod_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (guild_id, user_id));

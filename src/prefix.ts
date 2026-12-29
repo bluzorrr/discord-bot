@@ -1,4 +1,6 @@
 /** Runs "b!command ..." chat messages through the same code as the slash commands. */
+import { snipeCommand } from "./snipe.ts";
+import { jailCommand } from "./jail.ts";
 import { type Env, type Interaction, type Option, type PrefixMessage, type Result, api, send, no } from "./discord.ts";
 import { catalog, type Opt } from "./commands.ts";
 import { helpMenu, commandList } from "./help.ts";
@@ -93,7 +95,7 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   }
 
   // These use boxes, menus and autocomplete, which only slash commands have.
-  if (["embed", "set", "disable", "test", "reset", "honeypot", "application"].includes(name)) return answer(no(`Use \`/${name}\` for this one.`));
+  if (["embed", "set", "disable", "test", "reset", "honeypot", "application", "autoresponder", "starboard"].includes(name)) return answer(no(`Use \`/${name}\` for this one.`));
 
   let options: Option[] | null;
   if (name === "gw") {
@@ -143,6 +145,8 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   try {
     const response = name === "gw" ? await giveawayCommand(env, ctx, i)
       : name === "gif" ? await gifCommand(env, ctx, i)
+      : name === "snipe" ? await snipeCommand(env, ctx, i)
+      : name === "jail" ? await jailCommand(env, ctx, i)
       : INFO_COMMANDS.includes(name) ? await infoCommand(env, ctx, i)
       : MESSAGE_COMMANDS.includes(name) ? await messageCommand(env, ctx, i)
       : isModCommand(name) ? await moderationCommand(env, ctx, i) : await levelingCommand(env, ctx, i);

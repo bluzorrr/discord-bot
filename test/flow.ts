@@ -134,7 +134,7 @@ await bot.alarm();
 const gw = async (m: any) => { socket.listeners.message({ data: JSON.stringify(m) }); await new Promise((r) => setImmediate(r)); };
 await gw({ op: 10, d: { heartbeat_interval: 1_000_000 } });
 assert.equal(sent[0].op, 2);
-assert.equal(sent[0].d.intents, 2 | 512 | 32768);
+assert.equal(sent[0].d.intents, 2 | 512 | 1024 | 32768);
 await gw({ op: 0, s: 1, t: "READY", d: { session_id: "S", resume_gateway_url: "wss://gateway.discord.gg" } });
 assert.equal((d1.prepare("SELECT state FROM bot_status").get() as any).state, "connected");
 await gw({ op: 0, s: 2, t: "MESSAGE_CREATE", d: { guild_id: "g", channel_id: "c", type: 0, author: { id: "early" } } });
@@ -572,6 +572,63 @@ await wait();
 assert.ok(calls.slice(mark2).includes(`PUT /guilds/g/members/victim/roles/${low}`));
 botPerms.value = "0";
 
+// autoresponder, snipe, history, jail, starboard
+delete env.FAST_MS;
+env.OWNER_ID = "me";
+channelRules = [];
+const two2 = (name: string, subName: string, o: Record<string, any> = {}, who = {}) => cmdRun(name, [{ name: subName, options: opts(o) }], who);
+const event = (t: string, d: any) => gw({ op: 0, s: 20, t, d });
+const msg = (id: string, content: string, author = "123456789012345699") => event("MESSAGE_CREATE", { id, guild_id: "g", channel_id: "c", type: 0, content, author: { id: author, username: "sam" }, member: { roles: [] }, mentions: [] });
+
+await two2("autoresponder", "add", { trigger: "Hi", response: "Hey {user}!" });
+let mark3 = sentOut.length;
+await msg("1", "this is fine"); // "hi" inside another word
+await msg("2", "oh, HI there");
+await bot.alarm();
+const replies = sentOut.slice(mark3).filter((m) => m.path === "/channels/c/messages");
+assert.equal(replies.length, 1);
+assert.equal(replies[0].payload.content, "Hey <@123456789012345699>!");
+assert.match(text(await two2("autoresponder", "list")), /hi/);
+assert.match(text(await two2("autoresponder", "remove", { trigger: "hi" })), /Removed/);
+
+await msg("10", "secret plan");
+await event("MESSAGE_UPDATE", { id: "10", guild_id: "g", channel_id: "c", content: "new plan", edited_timestamp: "2026-01-01" });
+await event("MESSAGE_DELETE", { id: "10", guild_id: "g", channel_id: "c" });
+await event("MESSAGE_REACTION_REMOVE", { guild_id: "g", channel_id: "c", message_id: "10", user_id: "someone", emoji: { id: null, name: "🔥" } });
+assert.match(read((await two2("snipe", "message")).data), /new plan/);
+assert.match(read((await two2("snipe", "edit")).data), /secret plan[\s\S]*new plan/);
+assert.match(read((await two2("snipe", "reaction")).data), /🔥/);
+assert.match(text(await two2("snipe", "message", {}, { user: "other", permissions: "0" })), /Manage Messages/);
+
+assert.match(read((await two2("history", "daily")).data), /last 24 hours[\s\S]*Case:/);
+assert.match(read((await two2("history", "weekly")).data), /last 7 days/);
+
+assert.match(text(await two2("jail", "add", { user: "victim" })), /setup/);
+botPerms.value = String(1n << 28n);
+await two2("jail", "setup", { role: "22222222222222222", channel: "p" });
+await wait();
+const mark4 = calls.length;
+await two2("jail", "add", { user: "victim", reason: "spam" });
+await wait();
+assert.deepEqual(sentOut.findLast((m) => m.path === "/guilds/g/members/victim")!.payload.roles, ["22222222222222222"]);
+assert.match(read((await two2("jail", "list")).data), /victim[\s\S]*spam/);
+await event("GUILD_MEMBER_ADD", { guild_id: "g", user: { id: "victim" } });
+assert.ok(calls.slice(mark4).includes("PUT /guilds/g/members/victim/roles/22222222222222222"));
+await two2("jail", "remove", { user: "victim" });
+await wait();
+assert.ok(sentOut.findLast((m) => m.path === "/guilds/g/members/victim")!.payload.roles.includes("low"));
+assert.match(read((await two2("jail", "list")).data), /Nobody/);
+botPerms.value = "0";
+
+await two2("starboard", "setup", { channel: "p", needed: 1 });
+mark3 = calls.length;
+await event("MESSAGE_REACTION_ADD", { guild_id: "g", channel_id: "c", message_id: "77", user_id: "fan", emoji: { id: null, name: "⭐" } });
+await bot.alarm();
+assert.ok(calls.slice(mark3).includes("GET /channels/c/messages/77"));
+assert.match(text(await two2("starboard", "disable")), /off/);
+env.FAST_MS = "0";
+delete env.OWNER_ID;
+
 // case lookup, role creation and image links
 const caseId = d1.prepare("SELECT id FROM cases WHERE action='ban' ORDER BY rowid DESC").get()?.id as string | undefined
   ?? (await run("ban", u("victim"))).match(/Case: (\w{8})/)![1];
@@ -614,7 +671,7 @@ socket.listeners.close({ code: 4014 });
 await new Promise((r) => setImmediate(r));
 await bot.alarm();
 await gw({ op: 10, d: { heartbeat_interval: 1_000_000 } });
-assert.deepEqual([sent.at(-1).op, sent.at(-1).d.intents], [2, 512 | 32768]);
+assert.deepEqual([sent.at(-1).op, sent.at(-1).d.intents], [2, 512 | 1024 | 32768]);
 await gw({ op: 0, s: 1, t: "READY", d: { session_id: "S", resume_gateway_url: "wss://gateway.discord.gg" } });
 socket.listeners.close({ code: 1006 });
 await new Promise((r) => setImmediate(r));

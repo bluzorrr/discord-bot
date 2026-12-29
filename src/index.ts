@@ -1,6 +1,6 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { type Env, type Interaction, type PrefixMessage, api, reply, verify } from "./discord.ts";
-import { moderationCommand, warningsButton, isModCommand } from "./moderation.ts";
+import { moderationCommand, warningsButton, historyButton, isModCommand } from "./moderation.ts";
 import { levelingCommand, leaderboardButton, xpButton, gateway } from "./leveling.ts";
 import { commands } from "./commands.ts";
 import { verifyCommand, signIn, VERIFY_COMMANDS, robloxCallback, robloxConfirm, homePage, privacyPage, termsPage } from "./verify.ts";
@@ -10,6 +10,10 @@ import { messageCommand, embedComponent, embedAutocomplete, greetingForm, MESSAG
 import { imageLinkCommand } from "./imagelink.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
+import { autoresponderCommand, autoresponderAutocomplete } from "./autoresponder.ts";
+import { snipeCommand } from "./snipe.ts";
+import { starboardCommand } from "./starboard.ts";
+import { jailCommand } from "./jail.ts";
 import { applicationCommand, applicationAutocomplete, applicationMenu, applicationEdit, apply, decide } from "./apps.ts";
 import { roleMenuSetup, roleMenuPick } from "./rolemenu.ts";
 import { honeypotCommand, honeypotForm } from "./honeypot.ts";
@@ -54,6 +58,7 @@ export default {
     if (!i.guild_id || !i.member) return reply("Use this inside a server.");
 
     if (i.type === 4 && i.data!.name === "application") return applicationAutocomplete(env, i);
+    if (i.type === 4 && i.data!.name === "autoresponder") return autoresponderAutocomplete(env, i);
     if (i.type === 4) return i.data!.name === "gw" ? giveawayAutocomplete(env, i) : embedAutocomplete(env, i);
     // Buttons, menus and forms.
     if (i.type === 3 || i.type === 5) {
@@ -68,6 +73,7 @@ export default {
       if (i.data!.custom_id?.startsWith("msg:")) return greetingForm(env, i);
       if (i.data!.custom_id === "verify:start") return signIn(env, i, url.origin);
       if (i.data!.custom_id?.startsWith("gw:")) return giveawayComponent(env, ctx, i);
+      if (i.data!.custom_id?.startsWith("hist:")) return historyButton(env, ctx, i);
       if (i.data!.custom_id?.startsWith("warns:")) return warningsButton(env, ctx, i);
       if (i.data!.custom_id?.startsWith("xp:")) return xpButton(env, i);
       if (i.data!.custom_id?.startsWith("lb:")) return leaderboardButton(env, ctx, i);
@@ -78,6 +84,10 @@ export default {
     if (name === "gw") return giveawayCommand(env, ctx, i);
     if (name === "application") return applicationCommand(env, ctx, i);
     if (name === "honeypot") return honeypotCommand(env, ctx, i);
+    if (name === "autoresponder") return autoresponderCommand(env, ctx, i);
+    if (name === "starboard") return starboardCommand(env, ctx, i);
+    if (name === "snipe") return snipeCommand(env, ctx, i);
+    if (name === "jail") return jailCommand(env, ctx, i);
     if (name === "gif") return gifCommand(env, ctx, i);
     if (MESSAGE_COMMANDS.includes(name)) return messageCommand(env, ctx, i);
     if (name === "imagelink") return imageLinkCommand(env, ctx, i);

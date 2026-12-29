@@ -127,6 +127,33 @@ export const catalog: Command[] = [
       sub("timestamp", "Show the time on the embed", [embedName, { ...onOff("state", "On or off"), required: true }]),
     ] },
   ]),
+  cmd("Moderation", "history", "Shows the server's recent moderation cases.", "daily", [sub("daily", "Cases from the last 24 hours"), sub("weekly", "Cases from the last 7 days")]),
+  cmd("Moderation", "snipe", "Shows what was just deleted, edited or unreacted here.", "message", [
+    sub("message", "The last deleted message"), sub("edit", "The last edited message"), sub("reaction", "The last removed reaction"),
+  ]),
+  cmd("Moderation", "jail", "Locks a member into the jail channel.", "add @User Spamming", [
+    sub("add", "Jail a member", [user(), reason]),
+    sub("remove", "Unjail a member", [user(), reason]),
+    sub("list", "View all jailed members"),
+    sub("setup", "Create or refresh the jail role and channel", [{ ...roleOpt("role", "Use this role instead of a new one"), required: false }, textChannel(false)]),
+  ]),
+  cmd("Community", "autoresponder", "Makes me answer words or phrases.", "add hello Hi {user}!", [
+    sub("add", "Add or change an automatic reply", [
+      { type: 3, name: "trigger", description: "Word or phrase to watch for", required: true, max_length: 100 },
+      { type: 3, name: "response", description: "What I answer (variables and {embed:name} work)", required: true, max_length: 1500 },
+      { type: 3, name: "match", description: "When to answer", choices: [{ name: "anywhere in the message", value: "contains" }, { name: "the whole message", value: "exact" }, { name: "start of the message", value: "starts" }] },
+    ]),
+    sub("remove", "Remove an automatic reply", [{ type: 3, name: "trigger", description: "Which one", required: true, autocomplete: true }]),
+    sub("list", "Show the automatic replies"),
+  ]),
+  cmd("Community", "starboard", "Copies popular messages to a channel.", "setup #starboard", [
+    sub("setup", "Turn the starboard on or change it", [
+      textChannel(true),
+      { type: 4, name: "needed", description: "Reactions needed (default 3)", min_value: 1, max_value: 100 },
+      { type: 3, name: "emoji", description: "Which emoji (default ⭐)", max_length: 60 },
+    ]),
+    sub("disable", "Turn the starboard off"),
+  ]),
   cmd("Messages", "set", "Sets up welcome and boost messages, and my colour.", "greet channel #welcome", [
     ...(["greet", "boost"] as const).map((kind) => ({ type: 2, name: kind, description: kind === "greet" ? "Welcome messages" : "Boost messages", options: [
       sub("channel", `Where ${kind === "greet" ? "welcome" : "boost"} messages go`, [textChannel(true)]),
