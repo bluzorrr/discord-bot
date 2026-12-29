@@ -105,7 +105,7 @@ export const catalog: Command[] = [
   },
   cmd("Verification", "verify", "Link your Roblox account.", ""),
   cmd("Verification", "unverify", "Unlink your Roblox account.", ""),
-  cmd("Verification", "verifysetup", "Choose what verified members get.", "", [roleOpt("role", "Role for verified members"), onOff("nickname", "Set their Roblox name as nickname (default on)"), { ...textChannel(false), description: "Post the verification message here", channel_types: [0, 5] }]),
+  cmd("Verification", "verifysetup", "Choose what verified members get.", "", [roleOpt("role", "Role for verified members"), onOff("nickname", "Nickname them Display [@Username] (default on)"), { ...textChannel(false), description: "Post the verification message here", channel_types: [0, 5] }]),
   cmd("Moderation", "honeypot", "Sets up channels that catch spam bots.", "setup", [
     sub("setup", "Open the honeypot menu"),
     sub("disable", "Turn a honeypot off", [{ ...textChannel(true), channel_types: [0, 5] }]),

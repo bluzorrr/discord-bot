@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker, { Gateway } from "../src/index.ts";
 import { body, layout, embeds } from "../src/discord.ts";
+import { nickname } from "../src/verify.ts";
 import * as xp from "../src/xp.ts";
 import { runPrefix } from "../src/prefix.ts";
 import { INSULTS } from "../src/automod.ts";
@@ -46,7 +47,7 @@ const PNG = readFileSync(new URL("./avatar.png", import.meta.url));
 globalThis.fetch = (async (url: string, init: any) => {
   if (url.startsWith("https://gateway.discord.gg")) return { webSocket: socket };
   if (url === "https://apis.roblox.com/oauth/v1/token") return Response.json({ access_token: "rb" });
-  if (url === "https://apis.roblox.com/oauth/v1/userinfo") return Response.json({ sub: "555", preferred_username: "Builder<Man>" });
+  if (url === "https://apis.roblox.com/oauth/v1/userinfo") return Response.json({ sub: "555", preferred_username: "Builder<Man>", nickname: "Bob" });
   if (url.startsWith("https://cdn.discordapp.com")) return new Response(PNG);
   const path = url.replace("https://discord.com/api/v10", "");
   calls.push(`${init.method} ${path}`);
@@ -344,6 +345,8 @@ assert.equal((await post(link.searchParams.get("state")!)).status, 400);
 assert.match((await post(secret)).html, /verified/);
 assert.ok(calls.includes("PUT /guilds/g/members/victim/roles/low"));
 assert.equal((await post(secret)).status, 400);
+assert.equal(sentOut.findLast((m) => m.path === "/guilds/g/members/victim")!.payload.nick, "Bob [@Builder<Man>]");
+assert.equal(nickname("A very long display name", "ABCDEFGHIJKLMNOPQRST"), "A very l [@ABCDEFGHIJKLMNOPQRST]");
 assert.match(text(await slash("unverify", {}, member)), /unlinked/);
 assert.match(await say("b!verify", []), /\/verify/);
 

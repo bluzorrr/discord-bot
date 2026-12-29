@@ -6,10 +6,16 @@ const now = () => Math.floor(Date.now() / 1000);
 const random = () => [...crypto.getRandomValues(new Uint8Array(24))].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 interface Config { role_id: string; nickname: number }
-interface Pending { state: string; guild_id: string; user_id: string; expires: number; roblox_id: string | null; roblox_name: string | null; confirm: string | null }
+interface Pending { state: string; guild_id: string; user_id: string; expires: number; roblox_id: string | null; roblox_name: string | null; roblox_display: string | null; confirm: string | null }
 
 const HELP_URL = "https://bluzorrr.github.io/discord-bot/help.html";
 const SIGN_IN = "Sign in with Roblox";
+
+/** "Display [@username]" in Discord's 32 characters. The display name gives way first, as the username is the proof. */
+export function nickname(display: string, username: string): string {
+  const tag = ` [@${username}]`;
+  return [...display].slice(0, Math.max(0, 32 - tag.length)).join("").trimEnd() + tag;
+}
 
 const config = (env: Env, guild: string) => env.DB.prepare("SELECT role_id, nickname FROM verify_config WHERE guild_id = ?").bind(guild).first<Config>();
 /** Only the person who ran the command sees these, so their sign-in link stays theirs. */
@@ -51,7 +57,7 @@ export async function verifyCommand(env: Env, ctx: ExecutionContext, i: Interact
         return reply(`The role is saved, but I couldn't post in <#${o.channel}>. Let me view it and send messages there, then run this again.`);
       }
     }
-    return reply(`Verified members will get <@&${role.id}>${nickname ? " and their Roblox name as nickname" : ""}. Keep my role above it.${posted}`, "success");
+    return reply(`Verified members will get <@&${role.id}>${nickname ? " and the nickname RobloxDisplay [@RobloxUsername]" : ""}. Keep my role above it.${posted}`, "success");
   }
 
   if (name === "unverify") {
@@ -119,7 +125,7 @@ export async function robloxCallback(env: Env, url: URL): Promise<Response> {
   });
   const token = answer.ok ? ((await answer.json()) as { access_token?: string }).access_token : undefined;
   const info = token ? await fetch(`${ROBLOX}/userinfo`, { headers: { authorization: `Bearer ${token}` } }) : undefined;
-  const roblox = info?.ok ? ((await info.json()) as { sub?: string; preferred_username?: string }) : undefined;
+  const roblox = info?.ok ? ((await info.json()) as { sub?: string; preferred_username?: string; nickname?: string; name?: string }) : undefined;
   if (!roblox?.sub || !roblox.preferred_username) {
     console.error(`Roblox sign-in failed: token ${answer.status}, userinfo ${info?.status ?? "not asked"}`);
     return page("Something went wrong", "<p>Roblox didn't complete the sign-in. Run <b>/verify</b> in Discord and try again.</p>", 502);
@@ -127,8 +133,8 @@ export async function robloxCallback(env: Env, url: URL): Promise<Response> {
 
   // A new secret that only this browser sees. Whoever made the link can't confirm on someone else's behalf.
   const confirm = random();
-  await env.DB.prepare("UPDATE verify_states SET roblox_id = ?, roblox_name = ?, confirm = ? WHERE state = ?")
-    .bind(roblox.sub, roblox.preferred_username, confirm, pending.state).run();
+  await env.DB.prepare("UPDATE verify_states SET roblox_id = ?, roblox_name = ?, roblox_display = ?, confirm = ? WHERE state = ?")
+    .bind(roblox.sub, roblox.preferred_username, roblox.nickname || roblox.name || roblox.preferred_username, confirm, pending.state).run();
   const [who, server] = await Promise.all([
     api<{ username: string }>(env, "GET", `/users/${pending.user_id}`),
     api<{ name: string }>(env, "GET", `/guilds/${pending.guild_id}`),
@@ -158,7 +164,7 @@ export async function robloxConfirm(env: Env, req: Request): Promise<Response> {
   await env.DB.prepare("INSERT OR REPLACE INTO verified (guild_id, user_id, roblox_id, roblox_name, at) VALUES (?, ?, ?, ?, ?)")
     .bind(p.guild_id, p.user_id, p.roblox_id, p.roblox_name, now()).run();
   // The server owner and members above the bot can't be renamed; verification still counts.
-  if (setup.nickname) await api(env, "PATCH", member, { nick: p.roblox_name!.slice(0, 32) }, "Roblox verification").catch((err) => console.error(err));
+  if (setup.nickname) await api(env, "PATCH", member, { nick: nickname(p.roblox_display || p.roblox_name!, p.roblox_name!) }, "Roblox verification").catch((err) => console.error(err));
   return page("You're verified", `<p>Linked to <b>${escape(p.roblox_name!)}</b>. You can close this page and go back to Discord.</p>`);
 }
 
@@ -168,7 +174,7 @@ export const homePage = () => page("Discord bot",
   `<p>A Discord bot for moderation, leveling, giveaways and Roblox verification.</p><p><a href="/help">Commands</a> · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>`);
 
 export const privacyPage = () => page("Privacy policy", `<p>Last updated: 29 December 2026.</p>
-<h2>Roblox sign-in</h2><p>If you use <b>/verify</b>, Roblox tells the bot your Roblox user ID and username. The bot stores them with your Discord user ID and the server's ID. It never sees your Roblox password. The sign-in token is used once to read those two details and is not stored. Unfinished sign-ins expire after 10 minutes.</p>
+<h2>Roblox sign-in</h2><p>If you use <b>/verify</b>, Roblox tells the bot your Roblox user ID, username and display name (used for your nickname). The bot stores the ID and username with your Discord user ID and the server's ID. It never sees your Roblox password. The sign-in token is used once to read those details and is not stored. Unfinished sign-ins expire after 10 minutes.</p>
 <h2>Other data the bot keeps</h2><p>Discord IDs; moderation records (action, reason, who did it, when); leveling XP; giveaway entries and winners; a count of messages sent today (for giveaway requirements); and server settings. Messages starting with <b>b!</b> are read to run the command. Message text is kept for up to 6 hours so moderators can see what was just deleted or edited (<b>/snipe</b>), then erased; a deleted or edited message can be shown for up to 1 hour. Messages that reach a server's star count are copied to its starboard. Application answers are kept until the server deletes that application. Ratings and feedback from <b>/rate</b> are stored with your Discord ID and sent to the bot's owner. Short technical error logs are kept for a few days.</p>
 <h2>Who sees it</h2><p>It is used only to run the bot's features in the server concerned. It is not sold or shared for advertising. It is processed by Discord, Roblox and Cloudflare, which hosts the bot.</p>
 <h2>Deleting your data</h2><p>Run <b>/unverify</b> to delete your Roblox link in a server. For anything else, ${CONTACT}. Moderation records may be kept by a server to enforce its rules.</p>`);

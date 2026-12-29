@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS cases (id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, u
 CREATE INDEX IF NOT EXISTS cases_user ON cases (guild_id, user_id);
 CREATE TABLE IF NOT EXISTS bot_status (id INTEGER PRIMARY KEY CHECK (id = 1), state TEXT NOT NULL, detail TEXT, updated_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS verify_config (guild_id TEXT PRIMARY KEY, role_id TEXT NOT NULL, nickname INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS verify_states (state TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, expires INTEGER NOT NULL, roblox_id TEXT, roblox_name TEXT, confirm TEXT);
+CREATE TABLE IF NOT EXISTS verify_states (state TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, expires INTEGER NOT NULL, roblox_id TEXT, roblox_name TEXT, confirm TEXT, roblox_display TEXT);
 CREATE TABLE IF NOT EXISTS verified (guild_id TEXT, user_id TEXT, roblox_id TEXT NOT NULL, roblox_name TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (guild_id, user_id));
 CREATE TABLE IF NOT EXISTS embeds (guild_id TEXT, name TEXT, data TEXT NOT NULL, PRIMARY KEY (guild_id, name));
 CREATE TABLE IF NOT EXISTS greetings (guild_id TEXT, kind TEXT, channel_id TEXT, message TEXT, PRIMARY KEY (guild_id, kind));
