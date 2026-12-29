@@ -167,13 +167,13 @@ const CONTACT = "send a direct message to <b>bluzor.</b> on Discord";
 export const homePage = () => page("Discord bot",
   `<p>A Discord bot for moderation, leveling, giveaways and Roblox verification.</p><p><a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>`);
 
-export const privacyPage = () => page("Privacy policy", `<p>Last updated: 28 December 2026.</p>
+export const privacyPage = () => page("Privacy policy", `<p>Last updated: 29 December 2026.</p>
 <h2>Roblox sign-in</h2><p>If you use <b>/verify</b>, Roblox tells the bot your Roblox user ID and username. The bot stores them with your Discord user ID and the server's ID. It never sees your Roblox password. The sign-in token is used once to read those two details and is not stored. Unfinished sign-ins expire after 10 minutes.</p>
-<h2>Other data the bot keeps</h2><p>Discord IDs; moderation records (action, reason, who did it, when); leveling XP; giveaway entries and winners; a count of messages sent today (for giveaway requirements); and server settings. Messages starting with <b>b!</b> are read to run the command. The bot does not keep a history of what you write. Short technical error logs are kept for a few days.</p>
+<h2>Other data the bot keeps</h2><p>Discord IDs; moderation records (action, reason, who did it, when); leveling XP; giveaway entries and winners; a count of messages sent today (for giveaway requirements); and server settings. Messages starting with <b>b!</b> are read to run the command. Message text is kept for up to 6 hours so moderators can see what was just deleted or edited (<b>/snipe</b>), then erased; a deleted or edited message can be shown for up to 1 hour. Messages that reach a server's star count are copied to its starboard. Application answers are kept until the server deletes that application. Short technical error logs are kept for a few days.</p>
 <h2>Who sees it</h2><p>It is used only to run the bot's features in the server concerned. It is not sold or shared for advertising. It is processed by Discord, Roblox and Cloudflare, which hosts the bot.</p>
 <h2>Deleting your data</h2><p>Run <b>/unverify</b> to delete your Roblox link in a server. For anything else, ${CONTACT}. Moderation records may be kept by a server to enforce its rules.</p>`);
 
-export const termsPage = () => page("Terms of service", `<p>Last updated: 28 December 2026.</p>
+export const termsPage = () => page("Terms of service", `<p>Last updated: 29 December 2026.</p>
 <p>By using this bot you agree to these terms.</p>
 <h2>Use</h2><p>Follow the rules of Discord, Roblox and the server you are in. Only link a Roblox account that is yours. Don't try to abuse, overload or break the bot.</p>
 <h2>Service</h2><p>The bot is free and provided as it is, with no guarantee that it will always be available or free of mistakes. Features can change or stop at any time. Server admins decide how its moderation and giveaway features are used. The bot is not affiliated with or endorsed by Roblox or Discord.</p>
