@@ -2,11 +2,13 @@
 import type { Env } from "./discord.ts";
 import { catalog } from "./commands.ts";
 
-export const SWITCHABLE = ["Moderation", "Roles", "Giveaways"];
+export const SWITCHABLE = ["Moderation", "Roles", "Giveaways", "Honeypot", "Autoresponder"];
+/** Commands with a switch of their own, whatever module they are listed under. */
+const OWN: Record<string, string> = { honeypot: "Honeypot", autoresponder: "Autoresponder" };
 export const OFF_MESSAGE = "That module is switched off in this server. It can be turned back on in the web dashboard.";
 
 export async function isOff(env: Env, guild: string, command: string): Promise<boolean> {
-  const module = catalog.find((c) => c.name === command)?.module;
+  const module = OWN[command] ?? catalog.find((c) => c.name === command)?.module;
   if (!module || !SWITCHABLE.includes(module)) return false;
   return !!(await env.DB.prepare("SELECT 1 FROM disabled_modules WHERE guild_id = ? AND module = ?").bind(guild, module).first());
 }

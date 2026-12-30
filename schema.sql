@@ -25,3 +25,5 @@ CREATE TABLE IF NOT EXISTS star_channels (guild_id TEXT, channel_id TEXT, PRIMAR
 CREATE TABLE IF NOT EXISTS ratings (user_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, score INTEGER NOT NULL, feedback TEXT NOT NULL, at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS web_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL, guilds TEXT NOT NULL, csrf TEXT NOT NULL, expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS disabled_modules (guild_id TEXT, module TEXT, PRIMARY KEY (guild_id, module));
+CREATE TABLE IF NOT EXISTS gw_templates (guild_id TEXT, name TEXT, data TEXT NOT NULL, PRIMARY KEY (guild_id, name));
+CREATE TABLE IF NOT EXISTS autoroles (guild_id TEXT, role_id TEXT, PRIMARY KEY (guild_id, role_id));

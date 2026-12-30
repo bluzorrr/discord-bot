@@ -9,6 +9,7 @@ import { respond, matches, type Responder } from "./autoresponder.ts";
 import * as sn from "./snipe.ts";
 import { star, sameEmoji, type Board } from "./starboard.ts";
 import { rejail } from "./jail.ts";
+import { giveJoinRoles } from "./autorole.ts";
 import { ratingStatus } from "./rate.ts";
 import { levelUpCard, leaderboardCard, rankCard, type Entry, type Rank } from "./card.ts";
 
@@ -91,14 +92,14 @@ export class Gateway extends DurableObject<Env> {
 
   /** Reloads the honeypot list. Returns those whose daily job is due. */
   async trapsChanged(): Promise<Trap[]> {
-    const { results } = await this.env.DB.prepare("SELECT * FROM honeypots").all<Trap>();
+    const { results } = await this.env.DB.prepare("SELECT * FROM honeypots WHERE guild_id NOT IN (SELECT guild_id FROM disabled_modules WHERE module = 'Honeypot')").all<Trap>();
     this.traps = new Set(results.map((t) => t.channel_id));
     return results.filter((t) => t.daily_at <= Date.now() && /"(warmer|name|chaos)"/.test(t.options));
   }
 
   /** Reloads the autoresponders and starboards. */
   async watchChanged(): Promise<void> {
-    const { results } = await this.env.DB.prepare("SELECT * FROM responders").all<Responder>();
+    const { results } = await this.env.DB.prepare("SELECT * FROM responders WHERE guild_id NOT IN (SELECT guild_id FROM disabled_modules WHERE module = 'Autoresponder')").all<Responder>();
     this.responders = new Map();
     for (const r of results) this.responders.set(r.guild_id, [...(this.responders.get(r.guild_id) ?? []), r]);
     const boards = await this.env.DB.prepare("SELECT * FROM starboards").all<Board>();
@@ -355,7 +356,10 @@ export class Gateway extends DurableObject<Env> {
       await this.showRating();
     } else if (t === "GUILD_MEMBER_ADD") {
       await rejail(this.env, d.guild_id, d.user.id).catch((err) => console.error(err));
-      if (!d.user.bot) await this.queueGreet(d.guild_id, "greet", d.user);
+      if (!d.user.bot) {
+        await giveJoinRoles(this.env, d.guild_id, d.user.id).catch((err) => console.error(err));
+        await this.queueGreet(d.guild_id, "greet", d.user);
+      }
     } else if (t === "MESSAGE_DELETE" || t === "MESSAGE_UPDATE") {
       sn.watchSnipes(this.ctx.storage.sql, t, d);
     } else if (t === "MESSAGE_REACTION_ADD" || t === "MESSAGE_REACTION_REMOVE") {

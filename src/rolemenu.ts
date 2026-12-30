@@ -11,7 +11,7 @@ export interface Menu { roles: Item[]; placeholder?: string; one?: boolean }
 interface Role { id: string; name: string; position: number; permissions: string; managed: boolean }
 
 /** `<:name:id>` or an ordinary emoji. Anything else would make Discord refuse the whole message. */
-function emojiOf(text: string): { id?: string; name: string; animated?: boolean } | null {
+export function emojiOf(text: string): { id?: string; name: string; animated?: boolean } | null {
   const custom = /^<(a?):(\w+):(\d{17,20})>$/.exec(text);
   if (custom) return { id: custom[3], name: custom[2], animated: custom[1] === "a" };
   const one = text.length <= 16 && /^(\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3)/u.test(text) && !/[a-z\s]/i.test(text);

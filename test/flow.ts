@@ -53,11 +53,12 @@ globalThis.fetch = (async (url: string, init: any) => {
   const path = url.replace("https://discord.com/api/v10", "");
   if (path === "/oauth2/token") return Response.json({ access_token: "user-token" });
   const bearer = init.headers?.authorization === "Bearer user-token";
-  if (bearer && path === "/users/@me") return Response.json({ id: "u1", username: "dash<user>" });
+  if (bearer && path === "/users/@me") return Response.json({ id: "700000000000000001", username: "dash<user>" });
   if (bearer && path === "/users/@me/guilds") return Response.json([{ id: "900000000000000001", name: "Mine", owner: false, permissions: "32" }, { id: "900000000000000002", name: "Member only", owner: false, permissions: "0" }]);
   if (path === "/users/@me/guilds?limit=200") return Response.json([{ id: "900000000000000001", name: "Mine", icon: "abc" }, { id: "900000000000000002", name: "Member only", icon: null }]);
-  if (path === "/guilds/900000000000000001") return Response.json({ name: "Mine", owner_id: "x", roles: [{ id: "900000000000000001", permissions: "0" }, { id: "boss", permissions: "32" }] });
-  if (path === "/guilds/900000000000000001/members/u1") return Response.json({ roles: dashRoles });
+  if (path === "/guilds/900000000000000001") return Response.json({ name: "Mine", owner_id: "x", roles: [{ id: "900000000000000001", name: "@everyone", position: 0, permissions: "0" }, { id: "boss", name: "Boss", position: 5, permissions: String(32n | 4n | (1n << 28n) | 3072n) }, { id: "800000000000000001", name: "Member", position: 1, permissions: "0" }, { id: "800000000000000002", name: "Admin", position: 2, permissions: "8" }, { id: "botrole", name: "Bot", position: 10, permissions: "8" }] });
+  if (path === "/guilds/900000000000000001/members/app") return Response.json({ roles: ["botrole"] });
+  if (path === "/guilds/900000000000000001/members/700000000000000001") return Response.json({ roles: dashRoles });
   if (path === "/guilds/900000000000000001/channels") return Response.json([{ id: "555", name: "general", type: 0, position: 0 }]);
   calls.push(`${init.method} ${path}`);
   if (init.method !== "GET" && init.body) {
@@ -678,7 +679,7 @@ assert.doesNotMatch(JSON.stringify(await press("lb:0", { id: "m", ...theirs })),
 env.DISCORD_CLIENT_SECRET = "s";
 env.DASHBOARD_URL = "https://bluzor.dev/bot/dashboard";
 const dash = async (path: string, { cookie = "", body, direct = false }: { cookie?: string; body?: string; direct?: boolean } = {}) => {
-  const res = await worker.fetch(new Request(`https://w${path}`, { method: body === undefined ? "GET" : "POST", body, headers: { ...(!direct && { "x-dashboard-proxy": "1" }), cookie } }), env, {} as any);
+  const res = await worker.fetch(new Request(`https://w${path}`, { method: body === undefined ? "GET" : "POST", body, headers: { ...(!direct && { "x-dashboard-proxy": "1" }), cookie, ...(body !== undefined && { "content-type": "application/x-www-form-urlencoded" }) } }), env, {} as any);
   return { status: res.status, to: res.headers.get("location") ?? "", cookies: res.headers.get("set-cookie") ?? "", html: await res.text() };
 };
 assert.equal((await dash("/bot/dashboard", { direct: true })).to, env.DASHBOARD_URL);
@@ -718,6 +719,56 @@ assert.equal(await isOff(env, "900000000000000001", "ban"), false);
 d1.prepare("INSERT INTO disabled_modules VALUES ('g', 'Moderation')").run();
 assert.match(text(await cmdRun("ban", [])), /switched off/);
 d1.prepare("DELETE FROM disabled_modules").run();
+// module pages: giveaways, roles, autoresponder, honeypot, appearance
+const G = "900000000000000001";
+const tab = async (section: string) => (await dash(`${settingsPath}/${section}`, { cookie: session })).html;
+for (const section of ["giveaways", "roles", "autoresponder", "honeypot", "look"]) assert.match(await tab(section), /modules<\/a>/, section);
+assert.equal(await saveTab("giveaways", "action=add-host&role=800000000000000001"), 303);
+assert.match(await tab("giveaways"), /@Member[\s\S]*Can run giveaways/);
+assert.equal(await saveTab("giveaways", "action=save&name=nitro&prize=Nitro&winners=2&duration=1d&winner_role=800000000000000002"), 400); // admin role
+assert.equal(await saveTab("giveaways", "action=save&name=nitro&prize=Nitro&winners=2&duration=1d&winner_role=800000000000000001&dm_winner=on"), 303);
+assert.match(await tab("giveaways"), /Nitro · 2 winners/);
+assert.equal(await saveTab("roles", "action=add-auto&role=800000000000000002"), 400);
+assert.equal(await saveTab("roles", "action=add-auto&role=800000000000000001"), 303);
+const { giveJoinRoles } = await import("../src/autorole.ts");
+await giveJoinRoles(env, G, "42");
+assert.ok(calls.includes(`PUT /guilds/${G}/members/42/roles/800000000000000001`));
+assert.equal(await saveTab("roles", "action=new-menu&name=colors"), 303);
+assert.equal(await saveTab("roles/colors", "action=save&title=Colours&color=%2300ff00&mode=one&role=800000000000000001&role=800000000000000002"), 303);
+const savedMenu = JSON.parse(d1.prepare("SELECT data FROM embeds WHERE guild_id=? AND name='colors'").get(G)!.data as string);
+assert.deepEqual(savedMenu.menu.roles.map((r: any) => r.id), ["800000000000000001"]); // the admin role is never offered
+assert.equal(savedMenu.menu.one, true);
+assert.equal(await saveTab("roles/colors", "action=save&title=Colours&role=800000000000000001&label_800000000000000001=Green&emoji_800000000000000001=%F0%9F%9F%A2"), 303);
+assert.match(await tab("roles/colors"), /value="Green"/);
+assert.equal(await saveTab("roles/colors", "action=send&channel=555"), 303);
+assert.match(JSON.stringify(sentOut.findLast((m) => m.path === "/channels/555/messages")!.payload), /rr:colors/);
+assert.equal(await saveTab("autoresponder", "action=save&trigger=Hello&response=Hi+there&mode=inside"), 303);
+assert.match(await tab("autoresponder"), /hello[\s\S]*Hi there/);
+assert.equal(await saveTab("autoresponder", "action=delete&trigger=hello"), 303);
+assert.match(await tab("autoresponder"), /No autoresponders yet/);
+assert.equal(await saveTab("honeypot", "action=save&channel=999&trap_action=ban"), 400);
+const trapStatus = await saveTab("honeypot", "action=save&channel=555&trap_action=ban&options=dm");
+assert.equal(trapStatus, 303, await tab("honeypot"));
+assert.match(await tab("honeypot"), /# general[\s\S]*Bans · caught 0/);
+assert.equal(await saveTab("toggle", "module=honeypot&state=off"), 303);
+assert.equal(await saveTab("honeypot", "action=delete&channel=555"), 303);
+assert.match(await tab("honeypot"), /No honeypots yet/);
+const upload = async (bytes: number[]) => {
+  const form = new FormData();
+  for (const [k, v] of Object.entries({ csrf, nick: "Helper", color: "" })) form.append(k, v);
+  form.append("avatar", new Blob([new Uint8Array(bytes)]), "a.png");
+  return (await worker.fetch(new Request(`https://w${settingsPath}/look`, { method: "POST", body: form, headers: { "x-dashboard-proxy": "1", cookie: session } }), env, {} as any)).status;
+};
+assert.equal(await upload([1, 2, 3, 4]), 400);
+assert.equal(await upload([0x89, 0x50, 0x4e, 0x47, 1]), 303);
+const profile = sentOut.findLast((m) => m.path === `/guilds/${G}/members/@me`)!.payload;
+assert.equal(profile.nick, "Helper");
+assert.match(profile.avatar, /^data:image\/png;base64,iVBOR/);
+assert.ok(!("banner" in profile));
+// starting a saved template in Discord
+d1.prepare("INSERT INTO gw_templates VALUES ('g', 'weekly', ?)").run(JSON.stringify({ prize: "Weekly prize", winners: 1, duration: 3600, channel_id: null, required_role: null, bypass_role: null, winner_role: null, daily: 0, server_tag: false, dm_winner: true, dm_host: false }));
+assert.match(text(await gwRun("template", { name: "weekly" })), /Weekly prize/);
+assert.match(text(await gwRun("template", { name: "nope" })), /no template/);
 dashRoles.length = 0; // lost the role
 assert.equal(await saveTab("leveling", "leveling=on"), 403);
 assert.equal((await dash("/bot/dashboard/server/900000000000000002", { cookie: session })).status, 403);

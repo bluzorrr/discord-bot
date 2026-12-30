@@ -92,6 +92,11 @@ export const catalog: Command[] = [
         onOff("dm_hoster", "DM you when it ends"),
         { type: 4, name: "daily_messages", description: "Messages needed today to enter", min_value: 1, max_value: 1000 },
       ]),
+      sub("template", "Start from a template saved in the dashboard", [
+        { type: 3, name: "name", description: "Template name", required: true, autocomplete: true },
+        { type: 3, name: "prize", description: "Use a different prize", max_length: 200 },
+        { ...textChannel(false), channel_types: [0, 5] },
+      ]),
       sub("delete", "Delete an active giveaway", [giveawayOpt]),
       sub("reroll", "Pick new winners for an ended giveaway", [giveawayOpt, { type: 4, name: "winners", description: "How many new winners (default 1)", min_value: 1, max_value: 20 }]),
       sub("blacklist", "Ban or unban a user or role from giveaways", [
@@ -101,7 +106,7 @@ export const catalog: Command[] = [
       { type: 2, name: "host", description: "Who can host giveaways", options: [sub("role", "Add or remove a host role", [roleOpt("role", "Role")])] },
     ]),
     // b! takes these in a different order from the slash command.
-    usage: ["gw create [#channel] <duration> <winners> <prize>", "gw delete <id>", "gw reroll <id> [winners]", "gw host role <role>", "gw blacklist <user or role>", "gw blacklists"],
+    usage: ["gw create [#channel] <duration> <winners> <prize>", "gw template <name>", "gw delete <id>", "gw reroll <id> [winners]", "gw host role <role>", "gw blacklist <user or role>", "gw blacklists"],
   },
   cmd("Verification", "verify", "Link your Roblox account.", ""),
   cmd("Verification", "unverify", "Unlink your Roblox account.", ""),

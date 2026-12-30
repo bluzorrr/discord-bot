@@ -60,6 +60,7 @@ export function parseGiveaway(words: string[]): Option[] | null {
       ...(channel ? [{ name: "channel", value: channel }] : []),
     ] }];
   }
+  if (sub === "template") return rest.length ? [{ name: "template", options: [{ name: "name", value: rest.join(" ") }] }] : null;
   if (sub === "delete" || sub === "reroll") {
     if (!rest[0]) return null;
     const n = Number(rest[1] ?? 1);

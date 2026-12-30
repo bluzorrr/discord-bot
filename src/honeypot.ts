@@ -123,7 +123,7 @@ export async function honeypotForm(env: Env, ctx: ExecutionContext, i: Interacti
   return defer(env, ctx, i, () => setup(env, guild, sent));
 }
 
-async function setup(env: Env, guild: string, sent: Record<string, any>): Promise<Result> {
+export async function setup(env: Env, guild: string, sent: Record<string, any>): Promise<Result> {
   const channel: string = sent.channel?.[0];
   const log: string | null = sent.log?.[0] ?? null;
   const action: string = sent.action;

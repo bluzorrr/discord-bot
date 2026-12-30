@@ -6,6 +6,7 @@ import { type Env, api, PERM } from "./discord.ts";
 import { page, escape, LEGAL_URL } from "./theme.ts";
 import { gateway } from "./leveling.ts";
 import { offModules, switchModule, SWITCHABLE } from "./modules.ts";
+import * as panels from "./panels.ts";
 
 const BASE = "/bot/dashboard";
 const DAY = 86400;
@@ -17,7 +18,8 @@ const setCookie = (name: string, value: string, age: number) => `${name}=${value
 const canManage = (permissions: bigint) => (permissions & (PERM.MANAGE_GUILD | (1n << 3n))) !== 0n;
 
 interface Session { id: string; user_id: string; username: string; guilds: string; csrf: string }
-interface Guild { id: string; name: string; icon?: string | null; owner_id: string; roles: { id: string; permissions: string }[] }
+interface Guild { id: string; name: string; icon?: string | null; owner_id: string; roles: panels.Role[] }
+interface Access { info: Guild; roles: string[]; permissions: bigint }
 
 function go(location: string, cookies: string[] = [], status = 302): Response {
   const headers = new Headers({ location, "cache-control": "no-store" });
@@ -50,7 +52,7 @@ export async function dashboard(env: Env, req: Request, url: URL): Promise<Respo
     : null;
   if (!session) return signInPage();
 
-  const form = req.method === "POST" ? new URLSearchParams(await req.text()) : null;
+  const form = req.method === "POST" ? await req.formData().catch(() => new FormData()) : null;
   // Proves the form came from our own page, not from another site.
   if (form && form.get("csrf") !== session.csrf) return page("Dashboard", `<p>That form expired. <a href="${BASE}">Go back</a> and try again.</p>`, 403);
 
@@ -58,8 +60,8 @@ export async function dashboard(env: Env, req: Request, url: URL): Promise<Respo
     await env.DB.prepare("DELETE FROM web_sessions WHERE id = ?").bind(session.id).run();
     return go(BASE, [setCookie("bd_session", "", 0)], 303);
   }
-  const at = path.match(/^\/server\/(\d{17,20})(?:\/([a-z]+))?$/);
-  if (at) return server(env, session, at[1], at[2] ?? "", form, url);
+  const at = path.match(/^\/server\/(\d{17,20})(?:\/([a-z]+))?(?:\/([a-z0-9_-]{1,32}))?$/);
+  if (at) return server(env, session, at[1], at[2] ?? "", at[3] ?? "", form, url);
   if (path === "") return servers(env, session);
   return page("Not found", `<p><a href="${BASE}">Back to the dashboard</a></p>`, 404);
 }
@@ -117,14 +119,14 @@ async function servers(env: Env, session: Session): Promise<Response> {
 }
 
 /** Checked with Discord on every visit, so losing a role takes effect at once. */
-async function allowed(env: Env, guild: string, user: string): Promise<Guild | null> {
+async function allowed(env: Env, guild: string, user: string): Promise<Access | null> {
   try {
     const [info, member] = await Promise.all([
       api<Guild>(env, "GET", `/guilds/${guild}`),
       api<{ roles: string[] }>(env, "GET", `/guilds/${guild}/members/${user}`),
     ]);
     const permissions = info.roles.filter((r) => r.id === guild || member.roles.includes(r.id)).reduce((all, r) => all | BigInt(r.permissions), 0n);
-    return info.owner_id === user || canManage(permissions) ? info : null;
+    return info.owner_id === user || canManage(permissions) ? { info, roles: member.roles, permissions } : null;
   } catch (err) {
     console.error(err);
     return null;
@@ -132,30 +134,47 @@ async function allowed(env: Env, guild: string, user: string): Promise<Guild | n
 }
 
 type Greet = { kind: string; channel_id: string | null; message: string | null };
-type Channel = { id: string; name: string; type: number; position: number };
+type Channel = panels.Channel;
 
-const PAGES: Record<string, string> = { leveling: "Leveling", moderation: "Moderation", welcome: "Welcome messages", boost: "Boost messages", look: "Appearance" };
+const PAGES: Record<string, string> = { leveling: "Leveling", moderation: "Moderation", welcome: "Welcome messages", boost: "Boost messages" };
+/** Pages that manage lists of things have their own code. */
+const PANELS: Record<string, (p: panels.Panel) => Promise<Response>> = {
+  giveaways: panels.giveaways, roles: panels.roles, autoresponder: panels.autoresponder, honeypot: panels.honeypot, look: panels.appearance,
+};
 const GREETINGS: Record<string, string> = { welcome: "greet", boost: "boost" };
 /** Cards whose switch turns a group of commands on or off. */
-const COMMAND_CARDS: Record<string, string> = { moderation: "Moderation", roles: "Roles", giveaways: "Giveaways" };
-const DISCORD_ONLY = [["Verification", "/verifysetup"], ["Applications", "/application create"], ["Embeds", "/embed create"], ["Starboard", "/starboard setup"], ["Autoresponder", "/autoresponder add"], ["Honeypot", "/honeypot setup"]];
+const COMMAND_CARDS: Record<string, string> = { moderation: "Moderation", roles: "Roles", giveaways: "Giveaways", honeypot: "Honeypot", autoresponder: "Autoresponder" };
+const DISCORD_ONLY = [["Verification", "/verifysetup"], ["Applications", "/application create"], ["Embeds", "/embed create"], ["Starboard", "/starboard setup"]];
 
 const greetingRow = (env: Env, guild: string, kind: string) =>
   env.DB.prepare("SELECT kind, channel_id, message FROM greetings WHERE guild_id = ? AND kind = ?").bind(guild, kind).first<Greet>();
 
-async function server(env: Env, session: Session, guild: string, section: string, form: URLSearchParams | null, url: URL): Promise<Response> {
-  const info = await allowed(env, guild, session.user_id);
-  if (!info) return page("No access", `<p>You need <b>Manage Server</b> there, and the bot has to be in the server.</p><p><a href="${BASE}">Back</a></p>`, 403);
+async function server(env: Env, session: Session, guild: string, section: string, item: string, form: FormData | null, url: URL): Promise<Response> {
+  const access = await allowed(env, guild, session.user_id);
+  if (!access) return page("No access", `<p>You need <b>Manage Server</b> there, and the bot has to be in the server.</p><p><a href="${BASE}">Back</a></p>`, 403);
+  const { info } = access;
   const home = `${BASE}/server/${guild}`;
-  if (form && section === "toggle") return toggle(env, guild, home, form);
+  const owner = info.owner_id === session.user_id;
+  const may = (permission: bigint) => owner || (access.permissions & (permission | (1n << 3n))) !== 0n;
+  if (form && section === "toggle") {
+    if (panels.text(form, "module") === "honeypot" && !may(PERM.BAN)) return page("No access", `<p>You need <b>Ban Members</b> to switch the honeypot.</p><p><a href="${home}">Back</a></p>`, 403);
+    return toggle(env, guild, home, form);
+  }
   if (!section) return modules(env, session, guild, info);
-  if (!PAGES[section]) return page("Not found", `<p><a href="${home}">Back</a></p>`, 404);
+  if (!PAGES[section] && !PANELS[section]) return page("Not found", `<p><a href="${home}">Back</a></p>`, 404);
 
   const channels = (await api<Channel[]>(env, "GET", `/guilds/${guild}/channels`))
     .filter((c) => c.type === 0 || c.type === 5).sort((a, b) => a.position - b.position);
+  if (PANELS[section]) {
+    const panel: panels.Panel = {
+      env, guild, name: info.name, roles: info.roles, channels, csrf: session.csrf, home, url, form,
+      user: { id: session.user_id, username: session.username, roles: access.roles, permissions: access.permissions, owner },
+    };
+    if (item) return section === "roles" ? panels.roleMenu(panel, item) : page("Not found", `<p><a href="${home}">Back</a></p>`, 404);
+    return PANELS[section](panel);
+  }
   if (form) {
-    const problem = await save(env, guild, section, form, channels);
-    if (problem) return page("Check the colour", `<p>${problem} Nothing was saved.</p><p><a href="${home}/${section}">Back</a></p>`, 400);
+    await save(env, guild, section, form, channels);
     return go(`${home}/${section}?saved=1`, [], 303);
   }
 
@@ -168,9 +187,6 @@ async function server(env: Env, session: Session, guild: string, section: string
   } else if (section === "moderation") {
     const mod = await env.DB.prepare("SELECT log_channel_id, warn_days FROM mod_config WHERE guild_id = ?").bind(guild).first<{ log_channel_id: string | null; warn_days: number | null }>();
     fields = `${pick("channel", "Moderation log", mod?.log_channel_id, "Off")}<label>Warnings last (days, 0 = forever)<input type="number" name="warn_days" min="0" max="365" value="${mod?.warn_days ?? 30}"></label>`;
-  } else if (section === "look") {
-    const style = await env.DB.prepare("SELECT color FROM guild_style WHERE guild_id = ?").bind(guild).first<{ color: number }>();
-    fields = `<label>Colour of the bot's responses<input type="text" name="color" maxlength="7" placeholder="#3fbfbb" value="${style ? `#${style.color.toString(16).padStart(6, "0")}` : ""}"></label>`;
   } else {
     const g = await greetingRow(env, guild, GREETINGS[section]);
     fields = `${pick("channel", "Channel", g?.channel_id, "Off")}<label>Message<textarea name="message" rows="5" maxlength="2000" placeholder="Leave empty for the usual message">\n${escape(g?.message ?? "")}</textarea></label>
@@ -199,20 +215,25 @@ ${card("leveling", "Leveling", "XP, ranks and level-up messages.", !!level.enabl
 ${card("moderation", "Moderation", "Bans, warnings, jail and the mod log.", !off.has("Moderation"), true)}
 ${card("welcome", "Welcome", "Greets members when they join.", !!greet?.channel_id, true)}
 ${card("boost", "Boost messages", "Thanks members who boost.", !!boost?.channel_id, true)}
-${card("roles", "Role management", "Commands like <code>/addrole</code> and <code>/roleall</code>.", !off.has("Roles"), false)}
-${card("giveaways", "Giveaways", "Run giveaways with <code>/gw</code>.", !off.has("Giveaways"), false)}
-${card("look", "Appearance", "The colour of the bot's responses.", null, true)}
+${card("roles", "Role management", "Auto-role on join, reaction role embeds and role commands.", !off.has("Roles"), true)}
+${card("giveaways", "Giveaways", "Templates and host roles.", !off.has("Giveaways"), true)}
+${card("autoresponder", "Autoresponder", "Automatic replies to words and phrases.", !off.has("Autoresponder"), true)}
+${card("honeypot", "Honeypot", "Trap channels that catch spam bots.", !off.has("Honeypot"), true)}
+${card("look", "Appearance", "Nickname, avatar, banner and colour.", null, true)}
 </div>
 <h2>Set up in Discord</h2><div class="grid">${DISCORD_ONLY.map(([title, command]) => `<section class="panel module"><div><h2>${title}</h2></div><p><code>${command}</code></p></section>`).join("")}</div>`, 200, "Modules");
 }
 
-async function toggle(env: Env, guild: string, home: string, form: URLSearchParams): Promise<Response> {
-  const key = form.get("module") ?? "";
-  const on = form.get("state") === "on";
+async function toggle(env: Env, guild: string, home: string, form: FormData): Promise<Response> {
+  const key = panels.text(form, "module");
+  const on = panels.text(form, "state") === "on";
   if (key === "leveling") {
     await gateway(env).configure(guild, { enabled: on });
   } else if (COMMAND_CARDS[key] && SWITCHABLE.includes(COMMAND_CARDS[key])) {
     await switchModule(env, guild, COMMAND_CARDS[key], on);
+    // The live connection keeps these lists in memory.
+    if (key === "honeypot") await gateway(env).trapsChanged();
+    if (key === "autoresponder") await gateway(env).watchChanged();
   } else if (GREETINGS[key]) {
     // These are on when they have a channel, so turning one on means choosing it.
     if (on) return go(`${home}/${key}`, [], 303);
@@ -221,26 +242,18 @@ async function toggle(env: Env, guild: string, home: string, form: URLSearchPara
   return go(home, [], 303);
 }
 
-/** Saves one module's page. Returns what was wrong with it, if anything. */
-async function save(env: Env, guild: string, section: string, form: URLSearchParams, channels: Channel[]): Promise<string | null> {
+/** Saves one of the simple module pages. */
+async function save(env: Env, guild: string, section: string, form: FormData, channels: Channel[]): Promise<void> {
   // Only this server's text channels are accepted.
   const channel = channels.find((c) => c.id === form.get("channel"))?.id ?? null;
   if (section === "leveling") {
     await gateway(env).configure(guild, { enabled: form.get("leveling") === "on", channel });
   } else if (section === "moderation") {
-    const days = Math.min(365, Math.max(0, Math.trunc(Number(form.get("warn_days") || 30)) || 0));
+    const days = Math.min(365, Math.max(0, Math.trunc(Number(panels.text(form, "warn_days") || 30)) || 0));
     await env.DB.prepare("INSERT INTO mod_config (guild_id, log_channel_id, warn_days) VALUES (?, ?, ?) ON CONFLICT (guild_id) DO UPDATE SET log_channel_id = excluded.log_channel_id, warn_days = excluded.warn_days")
       .bind(guild, channel, days).run();
-  } else if (section === "look") {
-    const typed = form.get("color")?.trim();
-    const color = typed?.match(/^#?([0-9a-f]{6})$/i)?.[1];
-    if (typed && !color) return "The colour has to look like <b>#ff0000</b>.";
-    if (color) await env.DB.prepare("INSERT OR REPLACE INTO guild_style (guild_id, color) VALUES (?, ?)").bind(guild, parseInt(color, 16)).run();
-    else await env.DB.prepare("DELETE FROM guild_style WHERE guild_id = ?").bind(guild).run();
   } else {
-    const message = (form.get("message") ?? "").replace(/\r\n/g, "\n").trim().slice(0, 2000) || null;
     await env.DB.prepare("INSERT INTO greetings (guild_id, kind, channel_id, message) VALUES (?, ?, ?, ?) ON CONFLICT (guild_id, kind) DO UPDATE SET channel_id = excluded.channel_id, message = excluded.message")
-      .bind(guild, GREETINGS[section], channel, message).run();
+      .bind(guild, GREETINGS[section], channel, panels.text(form, "message").slice(0, 2000) || null).run();
   }
-  return null;
 }

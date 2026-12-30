@@ -91,6 +91,22 @@ export async function giveawayCommand(env: Env, ctx: ExecutionContext, i: Intera
   if (!(await canHost(env, i))) return reply("You need the Manage Server permission or a giveaway host role.");
   const o = optionMap(first.options);
 
+  if (first.name === "template") {
+    const row = await env.DB.prepare("SELECT data FROM gw_templates WHERE guild_id = ? AND name = ?").bind(guild, String(o.name).trim().toLowerCase()).first<{ data: string }>();
+    if (!row) return reply("There's no template with that name. Make one in the web dashboard.");
+    const t = JSON.parse(row.data);
+    if (t.winner_role) {
+      // The role was approved by whoever saved the template; it still has to be harmless today.
+      const { roles } = await api<{ roles: { id: string; permissions: string; managed: boolean }[] }>(env, "GET", `/guilds/${guild}`);
+      if (!roles.some((r) => r.id === t.winner_role && !r.managed && (BigInt(r.permissions) & DANGEROUS) === 0n)) return reply("The template's winner role can't be given out any more.");
+    }
+    const g = await bot.gwDraft({
+      ...t, guild_id: guild, creator_id: i.member!.user.id, host_id: i.member!.user.id,
+      channel_id: o.channel ?? t.channel_id ?? i.channel_id!, prize: String(o.prize ?? t.prize).slice(0, 200),
+      roles: [], thumbnail: null, claim: 0, custom: {},
+    });
+    return Response.json({ type: 4, data: shown(g) });
+  }
   if (first.name === "create") {
     const length = parseDuration(String(o.duration));
     if (!length) return reply("Write the duration like `10m`, `2h`, `3d` or `1d12h` (30 seconds to 60 days).");
@@ -134,7 +150,11 @@ export async function giveawayCommand(env: Env, ctx: ExecutionContext, i: Intera
 export async function giveawayAutocomplete(env: Env, i: Interaction): Promise<Response> {
   const sub = i.data!.options![0];
   let choices: { name: string; value: string }[] = [];
-  if (await canHost(env, i)) {
+  if (sub.name === "template" && (await canHost(env, i))) {
+    const typed = String(sub.options?.find((o: Option) => o.focused)?.value ?? "").toLowerCase();
+    const { results } = await env.DB.prepare("SELECT name FROM gw_templates WHERE guild_id = ? ORDER BY name").bind(i.guild_id).all<{ name: string }>();
+    choices = results.filter((t) => t.name.includes(typed)).slice(0, 25).map((t) => ({ name: t.name, value: t.name }));
+  } else if (await canHost(env, i)) {
     const typed = String(sub.options?.find((o: Option) => o.focused)?.value ?? "").toLowerCase();
     const found = await gateway(env).gwList(i.guild_id!, sub.name === "delete" ? "active" : "ended");
     choices = found

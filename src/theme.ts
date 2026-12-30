@@ -56,6 +56,13 @@ code{font:12.5px var(--mono);background:var(--elevated);border:1px solid var(--l
 .module{display:flex;flex-direction:column;align-items:stretch}.module .button{align-self:flex-start;margin-top:auto}.button.small{padding:8px 18px;font-size:13px}
 button.switch{width:44px;height:24px;padding:0;border-radius:12px;background:#3f3f46;box-shadow:none;flex:none}button.switch::after{top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transform:none;transition:left .3s var(--ease)}
 button.switch:hover{background:#52525b}button.switch[aria-checked=true]{background:var(--red)}button.switch[aria-checked=true]::after,button.switch[aria-checked=true]:hover::after{left:23px}button.switch:hover::after{left:3px}
+.item{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--line)}.item>div:first-child{min-width:0;flex:1}.item p{margin:0;font-size:13px;overflow-wrap:anywhere}
+.actions{display:flex;gap:8px;align-items:center;margin:0}.actions form{margin:0}.end{justify-content:flex-end;margin-top:18px}.button.quiet{background:var(--surface);border-color:var(--line);box-shadow:none}
+button.small{padding:8px 16px;font-size:13px;margin-top:12px}.actions button.small{margin:0}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:0 16px;max-height:360px;overflow:auto}
+input[type=file]{display:block;margin-top:8px;font:13px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:0;color:var(--dim);max-width:100%}
+img.avatar{display:block;width:80px;height:80px;border-radius:50%;margin-top:8px}img.banner{display:block;width:100%;max-width:420px;border-radius:10px;margin-top:8px}
+.panel+.panel{margin-top:14px}.grid .panel+.panel{margin-top:0}
 .where{display:flex;align-items:center;gap:14px}.where img,.where i{width:48px;height:48px;border-radius:14px;border:1px solid var(--line)}.where i{display:grid;place-items:center;background:linear-gradient(135deg,#7f1d1d,#450a0a);font:700 18px var(--display);font-style:normal;color:#fff}
 label{display:block;margin:16px 0 0;font:500 11.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 select,textarea,input[type=text],input[type=number]{display:block;width:100%;margin-top:7px;background:var(--base);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:11px 12px;font:14px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:0;transition:border-color .25s,box-shadow .25s}
@@ -79,9 +86,9 @@ details{padding:14px 18px;margin:10px 0}summary{cursor:pointer;color:var(--dim)}
 `;
 
 // The one script: Save shows only while the form differs from what is saved. Without scripts it always shows.
-const SAVE_SCRIPT = `for(const form of document.forms){const bar=form.querySelector(".save");if(!bar)continue;const read=()=>new URLSearchParams(new FormData(form)).toString();const fields=[...form.elements];
-const saved=new URLSearchParams(fields.flatMap(f=>!f.name?[]:f.type==="checkbox"?(f.defaultChecked?[[f.name,f.value]]:[]):f.tagName==="SELECT"?[[f.name,([...f.options].find(o=>o.defaultSelected)||f.options[0]).value]]:[[f.name,f.defaultValue]])).toString();
-const check=()=>{bar.hidden=read()===saved};form.addEventListener("input",check);form.addEventListener("change",check);addEventListener("pageshow",check);check()}`;
+const SAVE_SCRIPT = `for(const form of document.forms){const bar=form.querySelector(".save");if(!bar)continue;const read=()=>new URLSearchParams([...new FormData(form)].filter(e=>typeof e[1]==="string")).toString();const fields=[...form.elements];
+const saved=new URLSearchParams(fields.flatMap(f=>!f.name||f.type==="file"?[]:f.type==="checkbox"?(f.defaultChecked?[[f.name,f.value]]:[]):f.tagName==="SELECT"?[[f.name,([...f.options].find(o=>o.defaultSelected)||f.options[0]).value]]:[[f.name,f.defaultValue]])).toString();
+const check=()=>{bar.hidden=read()===saved&&!fields.some(f=>f.type==="file"&&f.files.length)};form.addEventListener("input",check);form.addEventListener("change",check);addEventListener("pageshow",check);check()}`;
 
 export function page(title: string, body: string, status = 200, eyebrow = "Discord bot"): Response {
   // The last word of the heading takes the red gradient.
