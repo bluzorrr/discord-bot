@@ -1,6 +1,6 @@
 /** The public /help web page, built from the same command list Discord gets, so it can't fall behind. */
 import { catalog, type Command, type Opt } from "./commands.ts";
-import { page, escape, LEGAL_URL } from "./theme.ts";
+import { page, escape, TOS_URL, POLICY_URL } from "./theme.ts";
 
 const args = (options: Opt[]) => options.map((o) => (o.required ? ` <${o.name}>` : ` [${o.name}]`)).join("");
 
@@ -20,5 +20,5 @@ export function helpPage(): Response {
   return page("Commands",
     `<p>Tap a command to see how to use it. <code>&lt;this&gt;</code> is required, <code>[this]</code> is optional. Moderation and setup commands need the matching server permissions.</p>
 <p>Moderators can also type most commands with <b>b!</b>, and <b>b!help</b> explains them in Discord.</p>${sections.join("")}
-<p><a href="${LEGAL_URL}/privacy">Privacy policy</a> · <a href="${LEGAL_URL}/terms">Terms of service</a></p>`);
+<p><a href="${POLICY_URL}">Privacy policy</a> · <a href="${TOS_URL}">Terms of service</a></p>`);
 }

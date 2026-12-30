@@ -5,7 +5,8 @@ export const escape = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;
 const SITE = "https://bluzor.dev";
 export const COMMANDS_URL = `${SITE}/bot/commands`;
 export const DASHBOARD_LINK = `${SITE}/bot/dashboard`;
-export const LEGAL_URL = "https://discord-bot.bluzorrr.workers.dev";
+export const TOS_URL = `${SITE}/bot/tos`;
+export const POLICY_URL = `${SITE}/bot/policy`;
 
 // The same drifting red embers as the home page, drawn with gradients instead of a script.
 const embers = (spots: string) => spots.split(" ").map((s) => {
@@ -63,6 +64,7 @@ button.small{padding:8px 16px;font-size:13px;margin-top:12px}.actions button.sma
 input[type=file]{display:block;margin-top:8px;font:13px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:0;color:var(--dim);max-width:100%}
 img.avatar{display:block;width:80px;height:80px;border-radius:50%;margin-top:8px}img.banner{display:block;width:100%;max-width:420px;border-radius:10px;margin-top:8px}
 .panel+.panel{margin-top:14px}.grid .panel+.panel{margin-top:0}
+.prose{font-size:14.5px;line-height:1.65}.panel.prose p{margin:0 0 12px;color:inherit;font-size:inherit}.prose ul{margin:0;padding-left:20px}.prose li{margin:0 0 8px}.prose>:last-child,.prose li:last-child{margin-bottom:0}
 .where{display:flex;align-items:center;gap:14px}.where img,.where i{width:48px;height:48px;border-radius:14px;border:1px solid var(--line)}.where i{display:grid;place-items:center;background:linear-gradient(135deg,#7f1d1d,#450a0a);font:700 18px var(--display);font-style:normal;color:#fff}
 label{display:block;margin:16px 0 0;font:500 11.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 select,textarea,input[type=text],input[type=number]{display:block;width:100%;margin-top:7px;background:var(--base);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:11px 12px;font:14px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:0;transition:border-color .25s,box-shadow .25s}

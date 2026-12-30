@@ -1,6 +1,6 @@
 /** Roblox verification: /verify, /verifysetup, /unverify and the web pages of the sign-in. */
 import { type Env, type Interaction, api, embeds, reply, has, isOwner, optionMap, PERM, DANGEROUS, type Result, ok, no, note } from "./discord.ts";
-import { page, escape, COMMANDS_URL } from "./theme.ts";
+import { page, escape, COMMANDS_URL, TOS_URL, POLICY_URL } from "./theme.ts";
 
 const ROBLOX = "https://apis.roblox.com/oauth/v1";
 const now = () => Math.floor(Date.now() / 1000);
@@ -154,19 +154,5 @@ export async function robloxConfirm(env: Env, req: Request): Promise<Response> {
   return page("You're verified", `<p>Linked to <b>${escape(p.roblox_name!)}</b>. You can close this page and go back to Discord.</p>`);
 }
 
-const CONTACT = "send a direct message to <b>bluzor.</b> on Discord";
-
 export const homePage = () => page("Discord bot",
-  `<p>A Discord bot for moderation, leveling, giveaways and Roblox verification.</p><p><a href="${COMMANDS_URL}">Commands</a> · <a href="/privacy">Privacy policy</a> · <a href="/terms">Terms of service</a></p>`);
-
-export const privacyPage = () => page("Privacy policy", `<p>Last updated: 29 December 2026.</p>
-<h2>Roblox sign-in</h2><p>If you use <b>/verify</b>, Roblox tells the bot your Roblox user ID, username and display name (used for your nickname). The bot stores the ID and username with your Discord user ID and the server's ID. It never sees your Roblox password. The sign-in token is used once to read those details and is not stored. Unfinished sign-ins expire after 10 minutes.</p>
-<h2>Other data the bot keeps</h2><p>Discord IDs; moderation records (action, reason, who did it, when); leveling XP; giveaway entries and winners; a count of messages sent today (for giveaway requirements); and server settings. Messages starting with <b>b!</b> are read to run the command. Message text is kept for up to 6 hours so moderators can see what was just deleted or edited (<b>/snipe</b>), then erased; a deleted or edited message can be shown for up to 1 hour. Messages that reach a server's star count are copied to its starboard. Application answers are kept until the server deletes that application. If you sign in to the web dashboard, your Discord ID, username and the names and IDs of the servers you can manage are kept for up to 1 day, with a cookie that keeps you signed in. Ratings and feedback from <b>/rate</b> are stored with your Discord ID and sent to the bot's owner. Short technical error logs are kept for a few days.</p>
-<h2>Who sees it</h2><p>It is used only to run the bot's features in the server concerned. It is not sold or shared for advertising. It is processed by Discord, Roblox and Cloudflare, which hosts the bot.</p>
-<h2>Deleting your data</h2><p>Run <b>/unverify</b> to delete your Roblox link in a server. For anything else, ${CONTACT}. Moderation records may be kept by a server to enforce its rules.</p>`);
-
-export const termsPage = () => page("Terms of service", `<p>Last updated: 29 December 2026.</p>
-<p>By using this bot you agree to these terms.</p>
-<h2>Use</h2><p>Follow the rules of Discord, Roblox and the server you are in. Only link a Roblox account that is yours. Don't try to abuse, overload or break the bot.</p>
-<h2>Service</h2><p>The bot is free and provided as it is, with no guarantee that it will always be available or free of mistakes. Features can change or stop at any time. Server admins decide how its moderation and giveaway features are used. The bot is not affiliated with or endorsed by Roblox or Discord.</p>
-<h2>Contact</h2><p>To ask a question or report a problem, ${CONTACT}.</p>`);
+  `<p>A Discord bot for moderation, leveling, giveaways and Roblox verification.</p><p><a href="${COMMANDS_URL}">Commands</a> · <a href="${POLICY_URL}">Privacy policy</a> · <a href="${TOS_URL}">Terms of service</a></p>`);

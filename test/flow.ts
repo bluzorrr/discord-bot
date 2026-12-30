@@ -346,6 +346,8 @@ const web = async (path: string, init?: any) => {
 };
 assert.match((await web("/privacy")).html, /Privacy policy/);
 assert.match((await web("/terms")).html, /Terms of service/);
+assert.match((await web("/bot/tos")).html, /Terms of <span>service/);
+assert.match((await web("/bot/policy")).html, /Privacy <span>policy/);
 assert.match((await web("/roblox/callback?state=wrong&code=x")).html, /Link expired/);
 const back = await web(`/roblox/callback?code=x&state=${link.searchParams.get("state")}`);
 assert.match(back.html, /Builder&lt;Man&gt;/);

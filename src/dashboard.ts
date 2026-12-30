@@ -3,7 +3,7 @@
  * People sign in with Discord and change the settings of servers they can manage.
  */
 import { type Env, api, PERM } from "./discord.ts";
-import { page, escape, LEGAL_URL } from "./theme.ts";
+import { page, escape, TOS_URL, POLICY_URL } from "./theme.ts";
 import { gateway } from "./leveling.ts";
 import { offModules, switchModule, SWITCHABLE } from "./modules.ts";
 import * as panels from "./panels.ts";
@@ -30,7 +30,7 @@ function go(location: string, cookies: string[] = [], status = 302): Response {
 const signInPage = (note = "", status = 200) => page("Bot Dashboard",
   `${note && `<p><b>${note}</b></p>`}<p>Sign in with Discord to change the bot's settings in servers you manage.</p><p><a class="button" href="${BASE}/login">Sign in with Discord →</a></p>
 <div class="grid"><div class="panel"><h2>Leveling</h2><p>Turn XP on and choose where level-ups go.</p></div><div class="panel"><h2>Moderation</h2><p>Set your log channel and how long warnings last.</p></div><div class="panel"><h2>Messages</h2><p>Write welcome and boost messages and pick a colour.</p></div></div>
-<p><a href="${LEGAL_URL}/privacy">Privacy policy</a> · <a href="${LEGAL_URL}/terms">Terms of service</a></p>`, status);
+<p><a href="${POLICY_URL}">Privacy policy</a> · <a href="${TOS_URL}">Terms of service</a></p>`, status);
 
 export async function dashboard(env: Env, req: Request, url: URL): Promise<Response> {
   const home = env.DASHBOARD_URL!;

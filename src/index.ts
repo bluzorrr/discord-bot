@@ -3,7 +3,8 @@ import { type Env, type Interaction, type PrefixMessage, api, reply, verify, emb
 import { moderationCommand, warningsButton, historyButton, isModCommand } from "./moderation.ts";
 import { levelingCommand, leaderboardButton, xpButton, gateway } from "./leveling.ts";
 import { commands } from "./commands.ts";
-import { verifyCommand, signIn, VERIFY_COMMANDS, robloxCallback, robloxConfirm, homePage, privacyPage, termsPage } from "./verify.ts";
+import { verifyCommand, signIn, VERIFY_COMMANDS, robloxCallback, robloxConfirm, homePage } from "./verify.ts";
+import { privacyPage, termsPage } from "./legal.ts";
 import { giveawayCommand, giveawayComponent, giveawayAutocomplete } from "./giveaway.ts";
 import { gifCommand } from "./gif.ts";
 import { blacklistCommand } from "./blacklist.ts";
@@ -59,6 +60,8 @@ export default {
       return new Response(`Commands registered. Image cards: ${images}.`);
     }
     if (req.method === "GET" && url.pathname === "/bot/commands") return helpPage();
+    if (req.method === "GET" && url.pathname === "/bot/tos") return termsPage();
+    if (req.method === "GET" && url.pathname === "/bot/policy") return privacyPage();
     if (url.pathname === "/bot" || url.pathname === "/bot/") return Response.redirect(env.DASHBOARD_URL!, 302);
     if (url.pathname === "/bot/dashboard" || url.pathname.startsWith("/bot/dashboard/")) return dashboard(env, req, url);
     if (req.method === "GET") {
