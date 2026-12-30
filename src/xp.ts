@@ -21,20 +21,39 @@ export function createTables(sql: Sql): void {
   sql.exec("CREATE INDEX IF NOT EXISTS xp_rank ON xp (guild_id, xp DESC)");
   sql.exec("CREATE TABLE IF NOT EXISTS settings (guild_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0, channel_id TEXT)");
   sql.exec("CREATE TABLE IF NOT EXISTS rewards (guild_id TEXT, level INTEGER, role_id TEXT, PRIMARY KEY (guild_id, level))");
+  sql.exec("CREATE TABLE IF NOT EXISTS boosts (guild_id TEXT, kind TEXT, target TEXT, multiplier REAL, PRIMARY KEY (guild_id, target))");
   sql.exec("CREATE TABLE IF NOT EXISTS pending (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, user_id TEXT, level INTEGER, channel_id TEXT)");
+}
+
+export const MAX_BOOSTS = 25;
+export const MULTIPLIERS = [1.25, 1.5, 2, 3, 5];
+export interface Boost { kind: "role" | "channel"; target: string; multiplier: number }
+
+export const boosts = (sql: Sql, guild: string): Boost[] =>
+  sql.exec("SELECT kind, target, multiplier FROM boosts WHERE guild_id = ? ORDER BY kind DESC, multiplier DESC, target", guild).toArray();
+
+/** A multiplier of 1 takes the boost away. Returns false if the list is full. */
+export function setBoost(sql: Sql, guild: string, kind: Boost["kind"], target: string, multiplier: number): boolean {
+  const list = boosts(sql, guild);
+  if (multiplier <= 1) sql.exec("DELETE FROM boosts WHERE guild_id = ? AND target = ?", guild, target);
+  else if (list.length >= MAX_BOOSTS && !list.some((b) => b.target === target)) return false;
+  else sql.exec("INSERT OR REPLACE INTO boosts VALUES (?, ?, ?, ?)", guild, kind, target, multiplier);
+  return true;
 }
 
 export const settings = (sql: Sql, guild: string): { enabled: number; channel_id: string | null } =>
   sql.exec("SELECT enabled, channel_id FROM settings WHERE guild_id = ?", guild).toArray()[0] ?? { enabled: 0, channel_id: null };
 
-/** Gives 15-25 XP at most once a minute per member. Returns true when it queued a level-up. */
-export function addMessage(sql: Sql, guild: string, user: string, channel: string, now = Date.now(), random = Math.random()): boolean {
+/** Gives 15-25 XP at most once a minute per member, times the biggest boost that applies. Returns true when it queued a level-up. */
+export function addMessage(sql: Sql, guild: string, user: string, channel: string, now = Date.now(), random = Math.random(), roles: string[] = []): boolean {
   const cfg = settings(sql, guild);
   if (!cfg.enabled) return false;
   const row = sql.exec("SELECT xp, last FROM xp WHERE guild_id = ? AND user_id = ?", guild, user).toArray()[0];
   if (row && now - row.last < 60_000) return false;
   const before = row?.xp ?? 0;
-  const after = before + 15 + Math.floor(random * 11);
+  // Boosts don't stack, so two roles and a busy channel can't multiply into something silly.
+  const boost = Math.max(1, ...boosts(sql, guild).filter((b) => (b.kind === "role" ? roles.includes(b.target) : b.target === channel)).map((b) => b.multiplier));
+  const after = before + Math.round((15 + Math.floor(random * 11)) * boost);
   sql.exec("INSERT INTO xp VALUES (?, ?, ?, ?) ON CONFLICT (guild_id, user_id) DO UPDATE SET xp = excluded.xp, last = excluded.last", guild, user, after, now);
   const level = levelFor(after).level;
   const levelled = level > levelFor(before).level;

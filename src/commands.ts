@@ -15,6 +15,8 @@ const blockChannel = { type: 7, name: "channel", description: "Channel", channel
 const area = (required: boolean) => ({ type: 3, name: "area", description: "Which part of the bot", required, choices: ["giveaways", "leveling", "applications"].map((c) => ({ name: c, value: c })) });
 const blockOpts = [area(true), { type: 6, name: "user", description: "Member" }, { type: 8, name: "role", description: "Role" }, blockChannel];
 
+const multiplier = { type: 3, name: "multiplier", description: "How much more XP (off removes it)", required: true, choices: [{ name: "off", value: "1" }, ...["1.25", "1.5", "2", "3", "5"].map((c) => ({ name: `${c}x`, value: c }))] };
+
 export interface Opt { type: number; name: string; description: string; required?: boolean; options?: Opt[]; [key: string]: unknown }
 export interface Command { name: string; description: string; module: string; example: string; options: Opt[]; usage?: string[] }
 
@@ -66,6 +68,11 @@ export const catalog: Command[] = [
   cmd("Leveling", "levels", "Leveling settings.", "on", [
     sub("on", "Turn leveling on"), sub("off", "Turn leveling off"),
     sub("channel", "Where level-ups are posted (empty: same channel)", [textChannel(false)]),
+    { type: 2, name: "boost", description: "Extra XP for roles and channels", options: [
+      sub("role", "Set a role's XP boost", [roleOpt("role", "Role"), multiplier]),
+      sub("channel", "Set a channel's XP boost", [{ ...textChannel(true), channel_types: [0, 2, 5] }, multiplier]),
+      sub("list", "Show the XP boosts"),
+    ] },
   ]),
   cmd("Leveling", "xp", "Changes members' XP (admins).", "set level @User 5", [
     sub("add", "Give a member XP", [user(), int("amount", "How much XP", 1, 10_000_000)]),

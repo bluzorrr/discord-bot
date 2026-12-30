@@ -699,6 +699,17 @@ await bl("add", { area: "applications", role: "low" });
 assert.match(text(await click("ap:menu:jobs", { values: ["staff"] }, { user: "newbie", roles: ["low"], permissions: "0" })), /not allowed to apply/);
 await bl("remove", { area: "applications", role: "low" });
 assert.match(text(await bl("add", { area: "giveaways", role: "g" })), /@everyone/);
+// XP boosts: the biggest one that applies counts
+const booster = "123456789012345693";
+const boostXp = (now: number, channel: string, roles: string[]) => { xp.addMessage(storage.sql, "g", booster, channel, now, 0, roles); return (own.prepare("SELECT xp FROM xp WHERE guild_id='g' AND user_id=?").get(booster) as any).xp; };
+const boost = (action: string, o: Record<string, any> = {}) => cmdRun("levels", [{ name: "boost", options: [{ name: action, options: opts(o) }] }]);
+assert.match(text(await boost("role", { role: "low", multiplier: "2" })), /2x/);
+assert.equal(boostXp(1e12, "c", ["low"]), 30);
+assert.match(await say("b!levels boost channel <#123456789012345692> 3"), /3x/);
+assert.equal(boostXp(2e12, "123456789012345692", ["low"]), 75); // 3x, not 6x
+assert.match(text(await boost("list")), /<@&low>: 2x[\s\S]*<#123456789012345692>: 3x/);
+assert.match(text(await boost("role", { role: "low", multiplier: "1" })), /no longer/);
+assert.equal(boostXp(3e12, "c", ["low"]), 90);
 delete env.OWNER_ID;
 
 // web dashboard: sign in, only manageable servers, forms need the token
@@ -805,6 +816,13 @@ for (const area of ["leveling", "giveaways", "applications"]) {
 }
 assert.equal(await saveTab("leveling", "action=block&block_member=nobody"), 400);
 assert.equal(await saveTab("giveaways", "action=block"), 400);
+assert.equal(await saveTab("leveling", "action=boost-role&target=800000000000000001&multiplier=2"), 303);
+assert.equal(await saveTab("leveling", "action=boost-channel&target=555&multiplier=1.5"), 303);
+assert.equal(await saveTab("leveling", "action=boost-channel&target=999&multiplier=2"), 400);
+assert.equal(await saveTab("leveling", "action=boost-role&target=800000000000000001&multiplier=99"), 400);
+assert.match(await tab("leveling"), /XP boosts[\s\S]*@Member[\s\S]*2x XP[\s\S]*# general[\s\S]*1\.5x XP/);
+assert.equal(await saveTab("leveling", "action=unboost&target=555"), 303);
+assert.equal((await bot.boosts(G1)).length, 1);
 dashRoles.length = 0; // lost the role
 assert.equal(await saveTab("leveling", "leveling=on"), 403);
 assert.equal((await dash("/bot/dashboard/server/900000000000000002", { cookie: session })).status, 403);

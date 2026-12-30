@@ -174,7 +174,7 @@ async function server(env: Env, session: Session, guild: string, section: string
     return PANELS[section](panel);
   }
   if (section === "leveling") {
-    const handled = await panels.blacklistAction(panel, "leveling", `${home}/leveling`);
+    const handled = (await panels.boostAction(panel)) ?? (await panels.blacklistAction(panel, "leveling", `${home}/leveling`));
     if (handled) return handled;
   }
   if (form) {
@@ -199,7 +199,7 @@ async function server(env: Env, session: Session, guild: string, section: string
   return page(PAGES[section],
     `<p><a href="${home}">← ${escape(info.name)} modules</a></p>${url.searchParams.has("saved") ? `<p class="saved">Saved.</p>` : ""}
 <form method="post" action="${home}/${section}"><input type="hidden" name="csrf" value="${session.csrf}"><section class="panel">${fields}</section>
-<p class="save"><button>Save changes</button></p></form>${section === "leveling" ? await panels.blacklistSection(panel, "leveling", `${home}/leveling`) : ""}`, 200, info.name);
+<p class="save"><button>Save changes</button></p></form>${section === "leveling" ? await panels.boostSection(panel) + await panels.blacklistSection(panel, "leveling", `${home}/leveling`) : ""}`, 200, info.name);
 }
 
 /** The first thing shown for a server: every module, with its switch. */

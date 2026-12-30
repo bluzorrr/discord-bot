@@ -392,7 +392,7 @@ export class Gateway extends DurableObject<Env> {
       if (d.guild_id && !d.author.bot && !d.webhook_id && (d.type === 0 || d.type === 19)) {
         const who = { user: d.author.id, roles: d.member?.roles ?? [], channel: d.channel_id };
         if (!bl.blocked(this.ctx.storage.sql, d.guild_id, "giveaways", who)) gw.countMessage(this.ctx.storage.sql, d.guild_id, d.author.id); // for giveaway requirements
-        let work = !bl.blocked(this.ctx.storage.sql, d.guild_id, "leveling", who) && xp.addMessage(this.ctx.storage.sql, d.guild_id, d.author.id, d.channel_id);
+        let work = !bl.blocked(this.ctx.storage.sql, d.guild_id, "leveling", who) && xp.addMessage(this.ctx.storage.sql, d.guild_id, d.author.id, d.channel_id, Date.now(), Math.random(), who.roles);
         if (/^b!\S/i.test(d.content ?? "")) {
           const message: PrefixMessage = {
             id: d.id, guild_id: d.guild_id, channel_id: d.channel_id, content: d.content,
@@ -446,6 +446,8 @@ export class Gateway extends DurableObject<Env> {
   async selfTest() { return (await levelUpCard("https://cdn.discordapp.com/embed/avatars/0.png", 1, 2)).length; }
   levelSettings(guild: string) { return xp.settings(this.ctx.storage.sql, guild); }
   rewards(guild: string) { return xp.rewards(this.ctx.storage.sql, guild); }
+  boosts(guild: string) { return xp.boosts(this.ctx.storage.sql, guild); }
+  setBoost(guild: string, kind: xp.Boost["kind"], target: string, multiplier: number) { return xp.setBoost(this.ctx.storage.sql, guild, kind, target, multiplier); }
   setXp(guild: string, user: string, amount: number) { xp.setXp(this.ctx.storage.sql, guild, user, amount); }
   changeXp(guild: string, user: string, by: number) { return xp.changeXp(this.ctx.storage.sql, guild, user, by); }
   resetXp(guild: string) { xp.resetXp(this.ctx.storage.sql, guild); }

@@ -9,6 +9,7 @@ import { choose, emojiOf, type Menu } from "./rolemenu.ts";
 import { setup as setTrap, type Trap } from "./honeypot.ts";
 import type { Responder } from "./autoresponder.ts";
 import { channelPermissions } from "./access.ts";
+import { MULTIPLIERS } from "./xp.ts";
 import { MAX_BLOCKS, type Area, type BlockKind } from "./blocks.ts";
 
 export interface Role { id: string; name: string; position: number; permissions: string; managed: boolean }
@@ -128,6 +129,44 @@ export async function blacklistAction(p: Panel, area: Area, path: string): Promi
   if (!add.length) return problem(p, path, "Choose a role or a channel, or type a member.");
   if ((await bot.blockList(p.guild, area)).length + add.length > MAX_BLOCKS) return problem(p, path, `A blacklist can hold ${MAX_BLOCKS} entries. Remove one first.`);
   for (const [kind, target] of add) await bot.blockSet(p.guild, area, kind, target, true);
+  return done(path);
+}
+
+// --- XP boosts, shown on the leveling page
+
+export async function boostSection(p: Panel): Promise<string> {
+  const path = `${p.home}/leveling`;
+  const list = await gateway(p.env).boosts(p.guild);
+  const rows = list.map((b) => {
+    const name = b.kind === "role" ? `@${p.roles.find((r) => r.id === b.target)?.name ?? "deleted role"}` : `# ${p.channels.find((c) => c.id === b.target)?.name ?? "other channel"}`;
+    return item(escape(name), `${b.multiplier}x XP`, remove(p, path, { action: "unboost", target: b.target }));
+  }).join("");
+  const roles = p.roles.filter((r) => r.id !== p.guild).sort((a, b) => b.position - a.position);
+  const times = MULTIPLIERS.map((m) => `<option value="${m}"${m === 2 ? " selected" : ""}>${m}x</option>`).join("");
+  const adder = (kind: "role" | "channel", title: string, list: string) =>
+    `<form method="post" action="${path}">${hidden(p, { action: `boost-${kind}` })}${select("target", title, list)}${select("multiplier", "Multiplier", times)}<button class="small">Add boost</button></form>`;
+  return `<h2>XP boosts</h2><section class="panel"><p>Extra XP for members with a role, or for chatting in a channel. If several apply, only the biggest counts.</p>${rows}
+${adder("role", "XP Boost Role", options(roles, null, "Choose a role", "@"))}${adder("channel", "XP Boost Channel", options(p.channels, null, "Choose a channel", "# "))}</section>`;
+}
+
+/** Handles the boost forms. Returns null when the form was for something else. */
+export async function boostAction(p: Panel): Promise<Response | null> {
+  const action = p.form && text(p.form, "action");
+  if (action !== "boost-role" && action !== "boost-channel" && action !== "unboost") return null;
+  const path = `${p.home}/leveling`;
+  const bot = gateway(p.env);
+  const target = text(p.form!, "target");
+  if (action === "unboost") {
+    const found = (await bot.boosts(p.guild)).find((b) => b.target === target);
+    if (found) await bot.setBoost(p.guild, found.kind, found.target, 1);
+    return done(path);
+  }
+  const kind = action === "boost-role" ? "role" : "channel";
+  const known = kind === "role" ? p.roles.some((r) => r.id === target && r.id !== p.guild) : p.channels.some((c) => c.id === target);
+  if (!known) return problem(p, path, `Choose a ${kind}.`);
+  const multiplier = Number(text(p.form!, "multiplier"));
+  if (!MULTIPLIERS.includes(multiplier)) return problem(p, path, "Choose a multiplier from the list.");
+  if (!(await bot.setBoost(p.guild, kind, target, multiplier))) return problem(p, path, "There are too many boosts. Remove one first.");
   return done(path);
 }
 

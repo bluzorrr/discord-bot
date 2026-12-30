@@ -23,6 +23,21 @@ export async function levelingCommand(env: Env, ctx: ExecutionContext, i: Intera
   if (!has(env, i, PERM.MANAGE_GUILD)) return reply("You need the Manage Server permission.");
   const sub = i.data!.options![0];
   const o = optionMap(sub.options);
+  if (name === "levels" && sub.name === "boost") {
+    const action = sub.options![0];
+    const chosen = optionMap(action.options);
+    if (action.name === "list") {
+      const list = await bot.boosts(guild);
+      return reply(list.length ? `**XP boosts**\n${list.map((b) => `${b.kind === "role" ? `<@&${b.target}>` : `<#${b.target}>`}: ${b.multiplier}x`).join("\n")}` : "No XP boosts yet.", "plain");
+    }
+    const kind = action.name as "role" | "channel";
+    const target: string = chosen[kind];
+    if (target === guild) return reply("Pick a role other than @everyone.");
+    const times = Number(chosen.multiplier);
+    if (!(await bot.setBoost(guild, kind, target, times))) return reply("There are too many boosts. Remove one first.");
+    const label = kind === "role" ? `<@&${target}>` : `<#${target}>`;
+    return reply(times > 1 ? `${label} now gives **${times}x** XP.` : `${label} no longer has an XP boost.`, "success");
+  }
   switch (`${name} ${sub.name}`) {
     case "levels on":
     case "levels off":
