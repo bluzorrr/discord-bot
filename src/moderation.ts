@@ -46,7 +46,7 @@ export async function blocked(env: Env, i: Interaction, target: string, botMustO
 
 export async function logCase(env: Env, i: Interaction, result: Result, reason?: string): Promise<void> {
   const row = await env.DB.prepare("SELECT log_channel_id FROM mod_config WHERE guild_id = ?").bind(i.guild_id).first<{ log_channel_id: string }>();
-  if (!row) return;
+  if (!row?.log_channel_id) return;
   // A broken log channel must not make a finished action look failed.
   await api(env, "POST", `/channels/${row.log_channel_id}/messages`, {
     embeds: embeds({ kind: result.kind, tip: sometimes(env), text: `${result.text}${reason ? `\n**Reason:** ${reason}` : ""}\nBy <@${i.member!.user.id}>` }), allowed_mentions: { parse: [] },

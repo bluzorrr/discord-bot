@@ -23,3 +23,4 @@ CREATE TABLE IF NOT EXISTS jail_config (guild_id TEXT PRIMARY KEY, role_id TEXT 
 CREATE TABLE IF NOT EXISTS jailed (guild_id TEXT, user_id TEXT, roles TEXT NOT NULL, reason TEXT NOT NULL, mod_id TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (guild_id, user_id));
 CREATE TABLE IF NOT EXISTS star_channels (guild_id TEXT, channel_id TEXT, PRIMARY KEY (guild_id, channel_id));
 CREATE TABLE IF NOT EXISTS ratings (user_id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, score INTEGER NOT NULL, feedback TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS web_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, username TEXT NOT NULL, guilds TEXT NOT NULL, csrf TEXT NOT NULL, expires INTEGER NOT NULL);

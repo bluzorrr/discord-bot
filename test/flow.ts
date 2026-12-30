@@ -43,6 +43,7 @@ const read = (p: any): string => {
   return found.join("\n");
 };
 const calls: string[] = []; const edits: string[] = []; const sentOut: any[] = [];
+const dashRoles = ["boss"];
 const PNG = readFileSync(new URL("./avatar.png", import.meta.url));
 globalThis.fetch = (async (url: string, init: any) => {
   if (url.startsWith("https://gateway.discord.gg")) return { webSocket: socket };
@@ -50,6 +51,14 @@ globalThis.fetch = (async (url: string, init: any) => {
   if (url === "https://apis.roblox.com/oauth/v1/userinfo") return Response.json({ sub: "555", preferred_username: "Builder<Man>", nickname: "Bob" });
   if (url.startsWith("https://cdn.discordapp.com")) return new Response(PNG);
   const path = url.replace("https://discord.com/api/v10", "");
+  if (path === "/oauth2/token") return Response.json({ access_token: "user-token" });
+  const bearer = init.headers?.authorization === "Bearer user-token";
+  if (bearer && path === "/users/@me") return Response.json({ id: "u1", username: "dash<user>" });
+  if (bearer && path === "/users/@me/guilds") return Response.json([{ id: "900000000000000001", name: "Mine", owner: false, permissions: "32" }, { id: "900000000000000002", name: "Member only", owner: false, permissions: "0" }]);
+  if (path === "/users/@me/guilds?limit=200") return Response.json([{ id: "900000000000000001" }, { id: "900000000000000002" }]);
+  if (path === "/guilds/900000000000000001") return Response.json({ name: "Mine", owner_id: "x", roles: [{ id: "900000000000000001", permissions: "0" }, { id: "boss", permissions: "32" }] });
+  if (path === "/guilds/900000000000000001/members/u1") return Response.json({ roles: dashRoles });
+  if (path === "/guilds/900000000000000001/channels") return Response.json([{ id: "555", name: "general", type: 0, position: 0 }]);
   calls.push(`${init.method} ${path}`);
   if (init.method !== "GET" && init.body) {
     const form = init.body instanceof FormData;
@@ -665,6 +674,36 @@ const press = (custom_id: string, message: any) => interact(3, { custom_id }, { 
 for (const id of ["em:title:x", "rm:settings:x", "ae:open:x", "hist:daily:0", "warns:1:0"]) assert.match(text(await press(id, { id: "m", ...theirs })), /Only the person who ran/);
 assert.match(text(await press("warns:1:0", { id: "m", referenced_message: { author: { id: "someone" } } })), /Only the person who ran/);
 assert.doesNotMatch(JSON.stringify(await press("lb:0", { id: "m", ...theirs })), /Only the person who ran/);
+// web dashboard: sign in, only manageable servers, forms need the token
+env.DISCORD_CLIENT_SECRET = "s";
+env.DASHBOARD_URL = "https://bluzor.dev/bot/dashboard";
+const dash = async (path: string, { cookie = "", body, direct = false }: { cookie?: string; body?: string; direct?: boolean } = {}) => {
+  const res = await worker.fetch(new Request(`https://w${path}`, { method: body === undefined ? "GET" : "POST", body, headers: { ...(!direct && { "x-dashboard-proxy": "1" }), cookie } }), env, {} as any);
+  return { status: res.status, to: res.headers.get("location") ?? "", cookies: res.headers.get("set-cookie") ?? "", html: await res.text() };
+};
+assert.equal((await dash("/bot/dashboard", { direct: true })).to, env.DASHBOARD_URL);
+assert.match((await dash("/bot/dashboard")).html, /Sign in with Discord/);
+const login = await dash("/bot/dashboard/login");
+const state = new URL(login.to).searchParams.get("state")!;
+assert.equal((await dash(`/bot/dashboard/callback?code=c&state=${state}`)).status, 400); // no state cookie
+const signed = await dash(`/bot/dashboard/callback?code=c&state=${state}`, { cookie: `bd_state=${state}` });
+const session = signed.cookies.match(/bd_session=[0-9a-f]+/)![0];
+const listed = await dash("/bot/dashboard", { cookie: session });
+assert.match(listed.html, /Mine/);
+assert.doesNotMatch(listed.html, /Member only|dash<user>/);
+const settingsPath = "/bot/dashboard/server/900000000000000001";
+const csrf = (await dash(settingsPath, { cookie: session })).html.match(/name="csrf" value="(\w+)"/)![1];
+const dashForm = `csrf=${csrf}&leveling=on&level_channel=555&log_channel=999&warn_days=7&greet_channel=555&greet_message=Hi+%7Buser%7D&color=%23ff0000`;
+assert.equal((await dash(settingsPath, { cookie: session, body: dashForm.replace(csrf, "bad") })).status, 403);
+assert.equal((await dash(settingsPath, { cookie: session, body: dashForm })).status, 303);
+const shown = (await dash(`${settingsPath}?saved=1`, { cookie: session })).html;
+assert.match(shown, /Saved[\s\S]*checked[\s\S]*value="555" selected[\s\S]*value="7"[\s\S]*Hi \{user\}[\s\S]*#ff0000/);
+assert.equal(d1.prepare("SELECT log_channel_id FROM mod_config WHERE guild_id='900000000000000001'").get()!.log_channel_id, null); // a channel from elsewhere is refused
+dashRoles.length = 0; // lost the role
+assert.equal((await dash(settingsPath, { cookie: session, body: dashForm })).status, 403);
+assert.equal((await dash("/bot/dashboard/server/900000000000000002", { cookie: session })).status, 403);
+assert.equal((await dash("/bot/dashboard/logout", { cookie: session, body: `csrf=${csrf}` })).status, 303);
+assert.match((await dash("/bot/dashboard", { cookie: session })).html, /Sign in with Discord/);
 const helpHtml = await (await worker.fetch(new Request("https://b/help"), env, {} as any)).text();
 assert.match(helpHtml, /\/rate<\/b>[\s\S]*/);
 assert.match(helpHtml, /\/xp set level &lt;user&gt; &lt;level&gt;/);

@@ -24,7 +24,7 @@ export function createTables(sql: Sql): void {
   sql.exec("CREATE TABLE IF NOT EXISTS pending (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, user_id TEXT, level INTEGER, channel_id TEXT)");
 }
 
-const settings = (sql: Sql, guild: string): { enabled: number; channel_id: string | null } =>
+export const settings = (sql: Sql, guild: string): { enabled: number; channel_id: string | null } =>
   sql.exec("SELECT enabled, channel_id FROM settings WHERE guild_id = ?", guild).toArray()[0] ?? { enabled: 0, channel_id: null };
 
 /** Gives 15-25 XP at most once a minute per member. Returns true when it queued a level-up. */

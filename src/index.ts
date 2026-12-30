@@ -12,6 +12,7 @@ import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
 import { rateForm, rateSubmit } from "./rate.ts";
 import { helpPage } from "./helppage.ts";
+import { dashboard } from "./dashboard.ts";
 import { autoresponderCommand, autoresponderAutocomplete } from "./autoresponder.ts";
 import { snipeCommand } from "./snipe.ts";
 import { starboardCommand } from "./starboard.ts";
@@ -55,6 +56,8 @@ export default {
       const images = await gateway(env).selfTest().then(() => "working", (err) => (console.error(err), "NOT working"));
       return new Response(`Commands registered. Image cards: ${images}.`);
     }
+    if (url.pathname === "/bot" || url.pathname === "/bot/") return Response.redirect(env.DASHBOARD_URL!, 302);
+    if (url.pathname === "/bot/dashboard" || url.pathname.startsWith("/bot/dashboard/")) return dashboard(env, req, url);
     if (req.method === "GET") {
       if (url.pathname === "/help") return helpPage();
       if (url.pathname === "/privacy") return privacyPage();

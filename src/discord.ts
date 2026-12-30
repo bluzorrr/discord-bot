@@ -15,6 +15,9 @@ export interface Env {
   ROBLOX_CLIENT_ID?: string;
   ROBLOX_CLIENT_SECRET?: string;
   ROBLOX_REDIRECT?: string;
+  DISCORD_CLIENT_SECRET?: string;
+  /** The public address of the web dashboard. */
+  DASHBOARD_URL?: string;
   VERSION?: { id: string };
   KLIPY_API_KEY?: string;
   SELF: { run(message: PrefixMessage): Promise<void> };
