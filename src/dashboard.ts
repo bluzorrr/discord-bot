@@ -139,7 +139,7 @@ type Channel = panels.Channel;
 const PAGES: Record<string, string> = { leveling: "Leveling", moderation: "Moderation", welcome: "Welcome messages", boost: "Boost messages" };
 /** Pages that manage lists of things have their own code. */
 const PANELS: Record<string, (p: panels.Panel) => Promise<Response>> = {
-  giveaways: panels.giveaways, roles: panels.roles, autoresponder: panels.autoresponder, honeypot: panels.honeypot, look: panels.appearance, applications: panels.applications,
+  giveaways: panels.giveaways, roles: panels.roles, autoresponder: panels.autoresponder, honeypot: panels.honeypot, look: panels.appearance, applications: panels.applications, logging: panels.logging,
 };
 const GREETINGS: Record<string, string> = { welcome: "greet", boost: "boost" };
 /** Cards whose switch turns a group of commands on or off. */
@@ -217,6 +217,7 @@ async function modules(env: Env, session: Session, guild: string, info: Guild): 
 <div class="grid">
 ${card("leveling", "Leveling", "XP, ranks and level-up messages.", !!level.enabled, true)}
 ${card("moderation", "Moderation", "Bans, warnings, jail and the mod log.", !off.has("Moderation"), true)}
+${card("logging", "Logging", "Deleted messages, role and channel changes, voice and honeypot logs.", null, true)}
 ${card("welcome", "Welcome", "Greets members when they join.", !!greet?.channel_id, true)}
 ${card("boost", "Boost messages", "Thanks members who boost.", !!boost?.channel_id, true)}
 ${card("roles", "Role management", "Auto-role on join, reaction role embeds and role commands.", !off.has("Roles"), true)}

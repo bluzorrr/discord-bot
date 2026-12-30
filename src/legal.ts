@@ -8,7 +8,7 @@ const list = (...items: string[]) => `<ul>${items.map((i) => `<li>${i}</li>`).jo
 const section = (title: string, body: string) => `<h2>${title}</h2><section class="panel prose">${body}</section>`;
 
 export const privacyPage = () => page("Privacy policy", `<p>Last updated: ${UPDATED}. This covers the Discord bot, its web dashboard and these web pages. <a href="${TOS_URL}">Terms of service</a></p>
-${section("What the bot reads", `<p>In channels it can see, the bot receives messages, edits, deletions, reactions and member joins. It uses them for XP, commands, autoresponders, honeypot channels, starboards, giveaway requirements and <b>/snipe</b>.</p>`)}
+${section("What the bot reads", `<p>In channels it can see, the bot receives messages, edits, deletions, reactions, member joins, voice channel changes and the server's audit log. It uses them for server logs, XP, commands, autoresponders, honeypot channels, starboards, giveaway requirements and <b>/snipe</b>.</p>`)}
 ${section("What is stored", `<p>Data is stored with Discord IDs for the member, server, channel or role it belongs to.</p>${list(
   "<b>Server settings:</b> everything set up with commands or the dashboard, such as log channels, welcome messages, custom embeds, autoresponders, giveaway templates, roles, XP boosts, blacklists and the bot's colour.",
   "<b>Moderation:</b> cases with the action, reason, moderator and time, warnings, and for jailed members their previous roles.",
@@ -21,13 +21,15 @@ ${section("What is stored", `<p>Data is stored with Discord IDs for the member, 
 )}`)}
 ${section("How long it is kept", list(
   "Message text and image links: up to 6 hours, so moderators can see what was just deleted or edited. Something deleted, edited or unreacted can be shown with <b>/snipe</b> for up to 1 hour.",
+  "In servers that log deleted or edited messages: message text, author and attachment links for up to 24 hours. The log itself, including deleted images, is posted in a channel the server chooses and stays there until the server removes it.",
+  "Who is in which voice channel: only while they are in it.",
   "Unfinished Roblox sign-ins: 10 minutes. Dashboard sign-ins: 1 day.",
   "Ended giveaways: about 30 days, so winners can be rerolled.",
   "Application answers: until the server deletes that application.",
   "Technical error logs: a few days.",
   "Settings, moderation cases, XP, verification links and ratings: until they are removed with a command or you ask for deletion. Removing the bot from a server does not erase them by itself.",
 ))}
-${section("Where it goes", `<p>Some content is shown in the server because a feature does that: moderation logs, starboard copies, application reviews, honeypot logs and welcome messages.</p><p>The bot runs on <b>Discord</b> and is hosted on <b>Cloudflare</b>, which stores the data. <b>Roblox</b> handles verification sign-in. GIFs come from <b>KLIPY</b> or <b>Cataas</b>, which are not sent anything about you. Pages on bluzor.dev pass through <b>Vercel</b>, and load their fonts from <b>Google Fonts</b>.</p><p>Data is not sold, and is not used for advertising or to train AI models.</p>`)}
+${section("Where it goes", `<p>Some content is shown in the server because a feature does that: moderation logs, server logs, starboard copies, application reviews, honeypot logs and welcome messages.</p><p>The bot runs on <b>Discord</b> and is hosted on <b>Cloudflare</b>, which stores the data. <b>Roblox</b> handles verification sign-in. GIFs come from <b>KLIPY</b> or <b>Cataas</b>, which are not sent anything about you. Pages on bluzor.dev pass through <b>Vercel</b>, and load their fonts from <b>Google Fonts</b>.</p><p>Data is not sold, and is not used for advertising or to train AI models.</p>`)}
 ${section("Cookies", `<p>The dashboard uses two cookies that are needed to sign you in: one during sign-in, and one that keeps you signed in for up to 1 day. There are no tracking or advertising cookies.</p>`)}
 ${section("Your choices", `<p>Run <b>/unverify</b> to delete your Roblox link in a server, and sign out of the dashboard to end that session. To see, correct or delete other data about you, or to have a server's data erased, ${CONTACT}. A server may need to keep moderation records to enforce its rules.</p>`)}
 ${section("Changes and contact", `<p>If this policy changes, the new version appears here with a new date. For any question, ${CONTACT}.</p>`)}`);

@@ -147,7 +147,7 @@ await bot.alarm();
 const gw = async (m: any) => { socket.listeners.message({ data: JSON.stringify(m) }); await new Promise((r) => setImmediate(r)); };
 await gw({ op: 10, d: { heartbeat_interval: 1_000_000 } });
 assert.equal(sent[0].op, 2);
-assert.equal(sent[0].d.intents, 2 | 512 | 1024 | 32768);
+assert.equal(sent[0].d.intents, 1 | 2 | 4 | 128 | 512 | 1024 | 32768);
 await gw({ op: 0, s: 1, t: "READY", d: { session_id: "S", resume_gateway_url: "wss://gateway.discord.gg" } });
 assert.equal((d1.prepare("SELECT state FROM bot_status").get() as any).state, "connected");
 await gw({ op: 0, s: 2, t: "MESSAGE_CREATE", d: { guild_id: "g", channel_id: "c", type: 0, author: { id: "early" } } });
@@ -825,6 +825,11 @@ assert.equal(await saveTab("leveling", "action=boost-role&target=800000000000000
 assert.match(await tab("leveling"), /XP boosts[\s\S]*@Member[\s\S]*2x XP[\s\S]*# general[\s\S]*1\.5x XP/);
 assert.equal(await saveTab("leveling", "action=unboost&target=555"), 303);
 assert.equal((await bot.boosts(G1)).length, 1);
+assert.equal(await saveTab("logging", "message_delete=555&voice_join=555&role_create=999"), 303);
+assert.deepEqual(await bot.logChannels(G1), { message_delete: "555", voice_join: "555" });
+assert.match(await tab("logging"), /Server Settings|Message delete/);
+assert.equal(await saveTab("logging", "all=555"), 303);
+assert.equal(Object.keys(await bot.logChannels(G1)).length, 14);
 dashRoles.length = 0; // lost the role
 assert.equal(await saveTab("leveling", "leveling=on"), 403);
 assert.equal((await dash("/bot/dashboard/server/900000000000000002", { cookie: session })).status, 403);
@@ -876,11 +881,51 @@ await interact(2, { name: "gif" });
 await new Promise((r) => setTimeout(r, 800));
 assert.match(JSON.stringify(sentOut.at(-1).payload), /cataas/);
 
+// server logs
+const logged = async (t: string, d: any) => {
+  const before = sentOut.length;
+  await gw({ op: 0, s: 40, t, d });
+  await bot.alarm();
+  return sentOut.slice(before).filter((m) => m.path.startsWith("/channels/log-"));
+};
+const describe = (posts: any[]) => posts.flatMap((m) => m.payload.embeds.map((e: any) => `${m.path.split("/")[2]} | ${e.title} | ${e.description}`)).join("\n");
+bot.setLogChannels("g", {
+  message_delete: "log-msg", message_edit: "log-msg", image_delete: "log-img", role_add: "log-role", role_remove: "log-role",
+  role_create: "log-role", role_update: "log-role", role_delete: "log-role", channel_create: "log-ch", channel_delete: "log-ch",
+  voice_join: "log-vc", voice_leave: "log-vc", voice_move: "log-vc",
+});
+const logMsg = { id: "lm1", guild_id: "g", channel_id: "c", type: 0, content: "secret *plan*", author: { id: "w1", username: "writer" }, attachments: [{ url: "https://cdn.discordapp.com/a/cat.png", filename: "cat.png", content_type: "image/png", size: 10 }] };
+assert.equal((await logged("MESSAGE_CREATE", logMsg)).length, 0);
+assert.match(describe(await logged("MESSAGE_UPDATE", { id: "lm1", guild_id: "g", content: "new plan", edited_timestamp: "x", attachments: logMsg.attachments })), /log-msg \| Message edited[\s\S]*secret[\s\S]*new plan/);
+const gone = await logged("MESSAGE_DELETE", { id: "lm1", guild_id: "g", channel_id: "c" });
+assert.match(describe(gone), /log-img \| Image deleted/);
+assert.match(describe(gone), /log-msg \| Message deleted[\s\S]*new plan/);
+assert.ok(gone.find((m) => m.path.includes("log-img"))!.file);
+assert.equal((await logged("MESSAGE_DELETE", { id: "never-seen", guild_id: "g", channel_id: "c" })).length, 0);
+await logged("MESSAGE_CREATE", { ...logMsg, id: "lm2", attachments: [] });
+assert.match(describe(await logged("MESSAGE_DELETE_BULK", { ids: ["lm2", "x"], guild_id: "g", channel_id: "c" })), /bulk deleted[\s\S]*\*\*2\*\* messages[\s\S]*writer/);
+const audit = (action_type: number, changes: any[] = []) => logged("GUILD_AUDIT_LOG_ENTRY_CREATE", { guild_id: "g", action_type, user_id: "mod1", target_id: "t1", changes });
+assert.match(describe(await audit(25, [{ key: "$add", new_value: [{ id: "r1" }] }, { key: "$remove", new_value: [{ id: "r2" }] }])), /Role given[\s\S]*<@&r1>[\s\S]*<@mod1>[\s\S]*Role removed[\s\S]*<@&r2>/);
+assert.match(describe(await audit(30, [{ key: "name", new_value: "Fresh" }])), /Role created[\s\S]*Fresh/);
+assert.match(describe(await audit(31, [{ key: "permissions", old_value: "0", new_value: "8" }, { key: "name", old_value: "a", new_value: "b" }])), /Permissions added:\*\* Administrator[\s\S]*a → b/);
+assert.match(describe(await audit(32, [{ key: "name", old_value: "Old" }])), /Role deleted[\s\S]*Old/);
+assert.match(describe(await audit(10, [{ key: "name", new_value: "chat" }, { key: "type", new_value: 0 }])), /log-ch \| Channel created[\s\S]*Text/);
+assert.match(describe(await audit(12, [{ key: "name", old_value: "bye" }, { key: "type", old_value: 2 }])), /Channel deleted[\s\S]*bye[\s\S]*Voice/);
+const voice = (channel_id: string | null) => logged("VOICE_STATE_UPDATE", { guild_id: "g", user_id: "w1", channel_id });
+assert.match(describe(await voice("v1")), /Joined voice[\s\S]*<#v1>/);
+assert.equal((await voice("v1")).length, 0); // muting and the like
+assert.match(describe(await voice("v2")), /<#v1> to <#v2>/);
+assert.match(describe(await voice(null)), /Left voice[\s\S]*<#v2>/);
+await logged("GUILD_CREATE", { id: "g", voice_states: [{ user_id: "w1", channel_id: "v3" }] });
+assert.match(describe(await voice(null)), /Left voice[\s\S]*<#v3>/);
+bot.setLogChannels("g", {});
+assert.equal((await audit(30)).length, 0);
+
 socket.listeners.close({ code: 4014 });
 await new Promise((r) => setImmediate(r));
 await bot.alarm();
 await gw({ op: 10, d: { heartbeat_interval: 1_000_000 } });
-assert.deepEqual([sent.at(-1).op, sent.at(-1).d.intents], [2, 512 | 1024 | 32768]);
+assert.deepEqual([sent.at(-1).op, sent.at(-1).d.intents], [2, 1 | 4 | 128 | 512 | 1024 | 32768]);
 await gw({ op: 0, s: 1, t: "READY", d: { session_id: "S", resume_gateway_url: "wss://gateway.discord.gg" } });
 socket.listeners.close({ code: 1006 });
 await new Promise((r) => setImmediate(r));

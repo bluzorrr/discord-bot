@@ -190,22 +190,21 @@ async function inviteFor(env: Env, guild: { system_channel_id?: string | null },
   }
 }
 
-export async function spring(env: Env, hit: Hit): Promise<void> {
+export async function spring(env: Env, hit: Hit, serverLog?: string): Promise<void> {
   const trap = await find(env, hit.channel_id);
   if (!trap || trap.guild_id !== hit.guild_id) return;
   const on = flags(trap);
   const { guild_id: guild, user } = hit;
+  // The honeypot's own log channel and the one from the Logging page, once each.
+  const logs = [...new Set([trap.log_channel_id, serverLog].filter((c): c is string => !!c && c !== trap.channel_id))];
   const tell = async (result: Result) => {
-    if (trap.log_channel_id) {
-      await quietly(api(env, "POST", `/channels/${trap.log_channel_id}/messages`, { embeds: embeds(result), allowed_mentions: { parse: [] } }));
-    }
+    for (const log of logs) await quietly(api(env, "POST", `/channels/${log}/messages`, { embeds: embeds(result), allowed_mentions: { parse: [] } }));
   };
   const who = `<@${user.id}> (${user.username.replaceAll("_", "\\_")})`;
   const server = await api<{ name: string; owner_id: string; system_channel_id?: string | null }>(env, "GET", `/guilds/${guild}`);
   const forward = async () => {
-    if (on.has("forward") && trap.log_channel_id) {
-      await quietly(api(env, "POST", `/channels/${trap.log_channel_id}/messages`, { message_reference: { type: 1, message_id: hit.message_id, channel_id: hit.channel_id } }));
-    }
+    if (!on.has("forward")) return;
+    for (const log of logs) await quietly(api(env, "POST", `/channels/${log}/messages`, { message_reference: { type: 1, message_id: hit.message_id, channel_id: hit.channel_id } }));
   };
   const erase = () => quietly(api(env, "DELETE", `/channels/${hit.channel_id}/messages/${hit.message_id}`));
 

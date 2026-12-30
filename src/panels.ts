@@ -10,6 +10,7 @@ import { setup as setTrap, type Trap } from "./honeypot.ts";
 import type { Responder } from "./autoresponder.ts";
 import { channelPermissions } from "./access.ts";
 import { MULTIPLIERS } from "./xp.ts";
+import { LOG_GROUPS, LOG_EVENTS, type LogChannels } from "./logs.ts";
 import { MAX_BLOCKS, type Area, type BlockKind } from "./blocks.ts";
 
 export interface Role { id: string; name: string; position: number; permissions: string; managed: boolean }
@@ -168,6 +169,47 @@ export async function boostAction(p: Panel): Promise<Response | null> {
   if (!MULTIPLIERS.includes(multiplier)) return problem(p, path, "Choose a multiplier from the list.");
   if (!(await bot.setBoost(p.guild, kind, target, multiplier))) return problem(p, path, "There are too many boosts. Remove one first.");
   return done(path);
+}
+
+// --- logging
+
+const AUDIT_LOG = 1n << 7n;
+
+export async function logging(p: Panel): Promise<Response> {
+  const path = `${p.home}/logging`;
+  const bot = gateway(p.env);
+  const me = await api<{ roles: string[] }>(p.env, "GET", `/guilds/${p.guild}/members/${p.env.DISCORD_APPLICATION_ID}`);
+  if (p.form) {
+    const all = text(p.form, "all");
+    const chosen: LogChannels = {};
+    for (const event of LOG_EVENTS) {
+      const channel = all || text(p.form, event);
+      if (channel && p.channels.some((c) => c.id === channel)) chosen[event] = channel;
+    }
+    // Refuse a channel the bot can't post in, or the logs would vanish without a word.
+    for (const channel of new Set(Object.values(chosen))) {
+      const can = await channelPermissions(p.env, p.guild, channel, p.env.DISCORD_APPLICATION_ID, me.roles);
+      const images = chosen.image_delete === channel;
+      const needed = (1n << 10n) | PERM.SEND | (1n << 14n) | (images ? 1n << 15n : 0n);
+      if (can === null || (!(can & (1n << 3n)) && (can & needed) !== needed)) {
+        const label = escape(p.channels.find((c) => c.id === channel)!.name);
+        return problem(p, path, `I need View Channel, Send Messages${images ? ", Attach Files" : ""} and Embed Links in <b># ${label}</b>.`);
+      }
+    }
+    await bot.setLogChannels(p.guild, chosen);
+    return done(path);
+  }
+
+  const chosen = await bot.logChannels(p.guild);
+  const perms = p.roles.filter((r) => r.id === p.guild || me.roles.includes(r.id)).reduce((all, r) => all | BigInt(r.permissions), 0n);
+  const warning = perms & (AUDIT_LOG | (1n << 3n)) ? "" :
+    `<section class="panel"><p><b>I don't have View Audit Log.</b> Without it, role and channel changes can't be logged. Give it to my role in Server Settings.</p></section>`;
+  const groups = LOG_GROUPS.map(([title, events]) => `<h2>${title}</h2><section class="panel fields">${events.map(([key, label]) =>
+    select(key, label, options(p.channels, chosen[key], "Off", "# "))).join("")}</section>`).join("");
+  return show(p, "Logging", `${warning}<form method="post" action="${path}">${hidden(p)}
+<section class="panel">${select("all", "Send every event to one channel", options(p.channels, null, "No, choose them one by one below", "# "))}</section>
+${groups}<p class="save"><button>Save changes</button></p></form>
+<p>Deleted and edited messages can be logged if they were sent in the last 24 hours, after logging was turned on. Moderation actions have their own log, set on the Moderation page.</p>`);
 }
 
 // --- applications

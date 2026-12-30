@@ -4,6 +4,7 @@ import * as xp from "./xp.ts";
 import { createJobs, startJob, runJob } from "./bulk.ts";
 import * as gw from "./gwstore.ts";
 import * as bl from "./blocks.ts";
+import * as lg from "./logs.ts";
 import { greet, type Greeting } from "./messages.ts";
 import { spring, daily, type Trap, type Hit } from "./honeypot.ts";
 import { respond, matches, type Responder } from "./autoresponder.ts";
@@ -19,8 +20,10 @@ const MESSAGES = 1 << 9; // guild messages
 const CONTENT = 1 << 15; // their text, needed for b! commands; must be switched on in the Developer Portal
 const REACTIONS = 1 << 10; // for /snipe reaction and the starboard
 const MEMBERS = 1 << 1; // member joins; must be switched on in the Developer Portal
+// For the server logs: who is in voice, and the audit log (which needs View Audit Log).
+const LOGS = (1 << 0) | (1 << 2) | (1 << 7);
 // Tried in order: each time Discord refuses a switched-off intent, the next set is used.
-const INTENTS = [MESSAGES | CONTENT | MEMBERS, MESSAGES | CONTENT, MESSAGES | MEMBERS, MESSAGES].map((set) => set | REACTIONS);
+const INTENTS = [MESSAGES | CONTENT | MEMBERS, MESSAGES | CONTENT, MESSAGES | MEMBERS, MESSAGES].map((set) => set | REACTIONS | LOGS);
 const FATAL = [4004, 4010, 4011, 4012, 4013, 4014];
 const TICK = 30_000;
 
@@ -48,6 +51,7 @@ export class Gateway extends DurableObject<Env> {
     gw.createGiveawayTables(this.ctx.storage.sql);
     bl.createBlockTables(this.ctx.storage.sql);
     sn.createSnipeTables(this.ctx.storage.sql);
+    lg.createLogTables(this.ctx.storage.sql);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS replies (id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT, at INTEGER)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS starring (message_id TEXT PRIMARY KEY, job TEXT)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS hiding (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, role_id TEXT, channel_id TEXT)");
@@ -85,6 +89,8 @@ export class Gateway extends DurableObject<Env> {
     await this.runStars();
     await this.runHiding();
     sn.forgetOld(this.ctx.storage.sql);
+    lg.forgetOldLogs(this.ctx.storage.sql);
+    if (await lg.flushLogs(this.env, this.ctx.storage.sql)) await this.wakeBy(Date.now() + 2000);
     await this.flush();
     // Bulk role jobs come back sooner than the normal tick.
     if (await runJob(this.env, this.ctx.storage.sql)) await this.ctx.storage.setAlarm(Date.now() + 10_000);
@@ -154,7 +160,8 @@ export class Gateway extends DurableObject<Env> {
     for (const h of queued.slice(0, 2)) {
       sql.exec("DELETE FROM hits WHERE id = ?", h.id);
       if (Date.now() - h.at > 600_000) continue;
-      await spring(this.env, JSON.parse(h.hit) as Hit).catch((err) => console.error(err));
+      const hit = JSON.parse(h.hit) as Hit;
+      await spring(this.env, hit, lg.logChannels(sql, hit.guild_id).honeypot).catch((err) => console.error(err));
     }
     if (queued.length > 2) await this.wakeBy(Date.now() + 1000);
   }
@@ -168,6 +175,10 @@ export class Gateway extends DurableObject<Env> {
   blockList(guild: string, area: bl.Area) { return bl.blocks(this.ctx.storage.sql, guild, area); }
   blockSet(guild: string, area: bl.Area, kind: bl.BlockKind, target: string, on: boolean) { return bl.setBlock(this.ctx.storage.sql, guild, area, kind, target, on); }
   isBlocked(guild: string, area: bl.Area, who: { user?: string; roles?: string[]; channel?: string }) { return bl.blocked(this.ctx.storage.sql, guild, area, who); }
+
+  // Used by the dashboard.
+  logChannels(guild: string) { return lg.logChannels(this.ctx.storage.sql, guild); }
+  setLogChannels(guild: string, chosen: lg.LogChannels) { lg.setLogChannels(this.ctx.storage.sql, guild, chosen); }
 
   // Used by /gw.
   gwDraft(draft: gw.Draft) { return gw.createDraft(this.ctx.storage.sql, draft); }
@@ -206,7 +217,7 @@ export class Gateway extends DurableObject<Env> {
   }
 
   private async intents(): Promise<number> {
-    return INTENTS[(await this.ctx.storage.get<number>("step")) ?? 0] ?? (MESSAGES | REACTIONS);
+    return INTENTS[(await this.ctx.storage.get<number>("step")) ?? 0] ?? (MESSAGES | REACTIONS | LOGS);
   }
 
   private async offNote(): Promise<string> {
@@ -318,6 +329,11 @@ export class Gateway extends DurableObject<Env> {
     if (ws !== this.ws) return;
     const { op, d, s, t } = JSON.parse(raw);
     if (s !== null && s !== undefined) this.seq = s;
+
+    // Honeypot messages are left out: the honeypot deletes them and has its own log.
+    if (op === 0 && d && !(t === "MESSAGE_CREATE" && this.traps.has(d.channel_id)) && lg.watch(this.ctx.storage.sql, t, d)) {
+      await this.wakeBy(Date.now() + 1000);
+    }
 
     if (op === 10) { // hello
       if (this.beat) clearInterval(this.beat);
