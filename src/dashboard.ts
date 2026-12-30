@@ -3,7 +3,7 @@
  * People sign in with Discord and change the settings of servers they can manage.
  */
 import { type Env, api, PERM } from "./discord.ts";
-import { page, escape } from "./verify.ts";
+import { page, escape, LEGAL_URL } from "./theme.ts";
 import { gateway } from "./leveling.ts";
 
 const BASE = "/bot/dashboard";
@@ -24,8 +24,10 @@ function go(location: string, cookies: string[] = [], status = 302): Response {
   return new Response(null, { status, headers });
 }
 
-const signInPage = (note = "", status = 200) => page("Dashboard",
-  `${note && `<p>${note}</p>`}<p>Sign in with Discord to change the bot's settings in servers you manage.</p><p><a class="button" href="${BASE}/login">Sign in with Discord</a></p>`, status);
+const signInPage = (note = "", status = 200) => page("Bot Dashboard",
+  `${note && `<p><b>${note}</b></p>`}<p>Sign in with Discord to change the bot's settings in servers you manage.</p><p><a class="button" href="${BASE}/login">Sign in with Discord →</a></p>
+<div class="grid"><div class="panel"><h2>Leveling</h2><p>Turn XP on and choose where level-ups go.</p></div><div class="panel"><h2>Moderation</h2><p>Set your log channel and how long warnings last.</p></div><div class="panel"><h2>Messages</h2><p>Write welcome and boost messages and pick a colour.</p></div></div>
+<p><a href="${LEGAL_URL}/privacy">Privacy policy</a> · <a href="${LEGAL_URL}/terms">Terms of service</a></p>`, status);
 
 export async function dashboard(env: Env, req: Request, url: URL): Promise<Response> {
   const home = env.DASHBOARD_URL!;
@@ -77,13 +79,13 @@ async function callback(env: Env, req: Request, url: URL): Promise<Response> {
     return res.ok ? ((await res.json()) as T) : null;
   };
   const me = access ? await ask<{ id: string; username: string }>("/users/@me") : null;
-  const list = me ? await ask<{ id: string; name: string; owner: boolean; permissions: string }[]>("/users/@me/guilds") : null;
+  const list = me ? await ask<{ id: string; name: string; icon?: string | null; owner: boolean; permissions: string }[]>("/users/@me/guilds") : null;
   if (!me || !list) {
     console.error(`Discord sign-in failed: token ${answer.status}`);
     return signInPage("Discord didn't complete the sign-in. Try again.", 502);
   }
   // The access token is used for those two reads only and is never stored.
-  const guilds = list.filter((g) => g.owner || canManage(BigInt(g.permissions))).map((g) => ({ id: g.id, name: g.name }));
+  const guilds = list.filter((g) => g.owner || canManage(BigInt(g.permissions))).map((g) => ({ id: g.id, name: g.name, icon: g.icon }));
   const token = random();
   await env.DB.prepare("DELETE FROM web_sessions WHERE expires < ?").bind(now()).run();
   await env.DB.prepare("INSERT INTO web_sessions (id, user_id, username, guilds, csrf, expires) VALUES (?, ?, ?, ?, ?, ?)")
@@ -95,13 +97,19 @@ const signOut = (session: Session) =>
   `<form method="post" action="${BASE}/logout"><input type="hidden" name="csrf" value="${session.csrf}"><button class="quiet">Sign out</button></form>`;
 
 async function servers(env: Env, session: Session): Promise<Response> {
-  const mine = JSON.parse(session.guilds) as { id: string; name: string }[];
+  const mine = JSON.parse(session.guilds) as { id: string; name: string; icon?: string | null }[];
   const joined = new Set((await api<{ id: string }[]>(env, "GET", "/users/@me/guilds?limit=200")).map((g) => g.id));
   const here = mine.filter((g) => joined.has(g.id));
+  const card = (g: (typeof here)[number]) => {
+    const icon = g.icon?.match(/^\w+$/)
+      ? `<img src="https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128" alt="">`
+      : `<i>${escape([...g.name][0] ?? "?")}</i>`;
+    return `<a class="card" href="${BASE}/server/${g.id}">${icon}<span>${escape(g.name)}</span><em>Manage →</em></a>`;
+  };
   return page("Your servers",
-    `<p>Signed in as <b>${escape(session.username)}</b>.</p>${here.length
-      ? here.map((g) => `<p><a class="card" href="${BASE}/server/${g.id}">${escape(g.name)}</a></p>`).join("")
-      : "<p>The bot isn't in any server where you have <b>Manage Server</b>.</p>"}${signOut(session)}`);
+    `<p>Signed in as <b>${escape(session.username)}</b>. Pick a server to set up.</p>${here.length
+      ? `<div class="grid">${here.map(card).join("")}</div>`
+      : `<div class="grid"><div class="panel"><p>The bot isn't in any server where you have <b>Manage Server</b>.</p></div></div>`}${signOut(session)}`, 200, "Dashboard");
 }
 
 /** Checked with Discord on every visit, so losing a role takes effect at once. */
@@ -157,15 +165,17 @@ async function server(env: Env, session: Session, guild: string, form: URLSearch
     `<label>${label}<select name="${name}"><option value="">${none}</option>${channels.map((c) => `<option value="${c.id}"${c.id === chosen ? " selected" : ""}># ${escape(c.name)}</option>`).join("")}</select></label>`;
   const greeting = (kind: string, title: string) => {
     const g = greets.results.find((r) => r.kind === kind);
-    return `<h2>${title}</h2>${pick(`${kind}_channel`, "Channel", g?.channel_id, "Off")}<label>Message<textarea name="${kind}_message" rows="4" maxlength="2000" placeholder="Leave empty for the usual message">\n${escape(g?.message ?? "")}</textarea></label>`;
+    return `<section class="panel"><h2>${title}</h2>${pick(`${kind}_channel`, "Channel", g?.channel_id, "Off")}<label>Message<textarea name="${kind}_message" rows="4" maxlength="2000" placeholder="Leave empty for the usual message">\n${escape(g?.message ?? "")}</textarea></label></section>`;
   };
   return page(info.name,
     `<p><a href="${BASE}">← Your servers</a></p>${url.searchParams.has("saved") ? `<p class="saved">Saved.</p>` : ""}
 <form method="post" action="${BASE}/server/${guild}"><input type="hidden" name="csrf" value="${session.csrf}">
-<h2>Leveling</h2><label class="check"><input type="checkbox" name="leveling"${level.enabled ? " checked" : ""}> Members earn XP</label>${pick("level_channel", "Level-up messages", level.channel_id, "Where the member is chatting")}
-<h2>Moderation</h2>${pick("log_channel", "Moderation log", mod?.log_channel_id, "Off")}<label>Warnings last this many days (0 = forever)<input type="number" name="warn_days" min="0" max="365" value="${mod?.warn_days ?? 30}"></label>
+<div class="grid two">
+<section class="panel"><h2>Leveling</h2><label class="check"><input type="checkbox" name="leveling"${level.enabled ? " checked" : ""}> Members earn XP</label>${pick("level_channel", "Level-up messages", level.channel_id, "Where the member is chatting")}</section>
+<section class="panel"><h2>Moderation</h2>${pick("log_channel", "Moderation log", mod?.log_channel_id, "Off")}<label>Warnings last (days, 0 = forever)<input type="number" name="warn_days" min="0" max="365" value="${mod?.warn_days ?? 30}"></label></section>
 ${greeting("greet", "Welcome messages")}${greeting("boost", "Boost messages")}
-<p>Messages can use <b>{user}</b>, <b>{server_name}</b>, <b>{server_membercount}</b> and <b>{embed:name}</b>. <b>/variables</b> lists them all.</p>
-<h2>Look</h2><label>Colour of the bot's responses<input type="text" name="color" maxlength="7" placeholder="#3fbfbb" value="${style ? `#${style.color.toString(16).padStart(6, "0")}` : ""}"></label>
-<p><button>Save</button></p></form>`);
+<section class="panel wide"><h2>Look</h2><label>Colour of the bot's responses<input type="text" name="color" maxlength="7" placeholder="#3fbfbb" value="${style ? `#${style.color.toString(16).padStart(6, "0")}` : ""}"></label>
+<p>Messages can use <code>{user}</code> <code>{server_name}</code> <code>{server_membercount}</code> <code>{embed:name}</code>. <b>/variables</b> lists them all.</p></section>
+</div>
+<p class="save"><button>Save changes</button></p></form>`, 200, "Server settings");
 }

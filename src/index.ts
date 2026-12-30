@@ -56,6 +56,7 @@ export default {
       const images = await gateway(env).selfTest().then(() => "working", (err) => (console.error(err), "NOT working"));
       return new Response(`Commands registered. Image cards: ${images}.`);
     }
+    if (req.method === "GET" && url.pathname === "/bot/commands") return helpPage();
     if (url.pathname === "/bot" || url.pathname === "/bot/") return Response.redirect(env.DASHBOARD_URL!, 302);
     if (url.pathname === "/bot/dashboard" || url.pathname.startsWith("/bot/dashboard/")) return dashboard(env, req, url);
     if (req.method === "GET") {
