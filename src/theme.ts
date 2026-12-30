@@ -52,6 +52,11 @@ code{font:12.5px var(--mono);background:var(--elevated);border:1px solid var(--l
 .grid.two{grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr))}
 .card em{font:normal 12px var(--mono);color:var(--red4)}
 .panel{padding:22px}.panel h2{margin:0 0 4px}.panel>p{margin:0 0 6px;font-size:13px}.wide{grid-column:1/-1}
+.module>div{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:28px}.module h2{margin:0}.module>p{margin:8px 0 14px;font-size:13px}.module form{margin:0}
+.module{display:flex;flex-direction:column;align-items:stretch}.module .button{align-self:flex-start;margin-top:auto}.button.small{padding:8px 18px;font-size:13px}
+button.switch{width:44px;height:24px;padding:0;border-radius:12px;background:#3f3f46;box-shadow:none;flex:none}button.switch::after{top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transform:none;transition:left .3s var(--ease)}
+button.switch:hover{background:#52525b}button.switch[aria-checked=true]{background:var(--red)}button.switch[aria-checked=true]::after,button.switch[aria-checked=true]:hover::after{left:23px}button.switch:hover::after{left:3px}
+.where{display:flex;align-items:center;gap:14px}.where img,.where i{width:48px;height:48px;border-radius:14px;border:1px solid var(--line)}.where i{display:grid;place-items:center;background:linear-gradient(135deg,#7f1d1d,#450a0a);font:700 18px var(--display);font-style:normal;color:#fff}
 label{display:block;margin:16px 0 0;font:500 11.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--dim)}
 select,textarea,input[type=text],input[type=number]{display:block;width:100%;margin-top:7px;background:var(--base);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:11px 12px;font:14px Inter,system-ui,sans-serif;text-transform:none;letter-spacing:0;transition:border-color .25s,box-shadow .25s}
 textarea{resize:vertical}

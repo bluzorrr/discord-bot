@@ -4,6 +4,7 @@ import { jailCommand } from "./jail.ts";
 import { type Env, type Interaction, type Option, type PrefixMessage, type Result, api, send, no, sometimes, replyTo } from "./discord.ts";
 import { catalog, type Opt } from "./commands.ts";
 import { helpMenu, commandList } from "./help.ts";
+import { isOff, OFF_MESSAGE } from "./modules.ts";
 import { moderationCommand, isModCommand } from "./moderation.ts";
 import { levelingCommand } from "./leveling.ts";
 import { access } from "./access.ts";
@@ -84,6 +85,8 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   if (!allowed) return;
   const channel = `/channels/${message.channel_id}/messages`;
   const answer = async (result: Result) => void (await send(env, "POST", channel, await tint(env, message.guild_id, result)));
+
+  if (await isOff(env, message.guild_id, name)) return answer(no(OFF_MESSAGE));
 
   if (command.module === "Verification" || name === "imagelink") {
     return answer(no(name === "imagelink" ? "Use `/imagelink` and attach your image." : `Use \`/${name}\` for this, so that only you see the answer.`));

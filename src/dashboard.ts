@@ -5,6 +5,7 @@
 import { type Env, api, PERM } from "./discord.ts";
 import { page, escape, LEGAL_URL } from "./theme.ts";
 import { gateway } from "./leveling.ts";
+import { offModules, switchModule, SWITCHABLE } from "./modules.ts";
 
 const BASE = "/bot/dashboard";
 const DAY = 86400;
@@ -16,7 +17,7 @@ const setCookie = (name: string, value: string, age: number) => `${name}=${value
 const canManage = (permissions: bigint) => (permissions & (PERM.MANAGE_GUILD | (1n << 3n))) !== 0n;
 
 interface Session { id: string; user_id: string; username: string; guilds: string; csrf: string }
-interface Guild { id: string; name: string; owner_id: string; roles: { id: string; permissions: string }[] }
+interface Guild { id: string; name: string; icon?: string | null; owner_id: string; roles: { id: string; permissions: string }[] }
 
 function go(location: string, cookies: string[] = [], status = 302): Response {
   const headers = new Headers({ location, "cache-control": "no-store" });
@@ -57,8 +58,8 @@ export async function dashboard(env: Env, req: Request, url: URL): Promise<Respo
     await env.DB.prepare("DELETE FROM web_sessions WHERE id = ?").bind(session.id).run();
     return go(BASE, [setCookie("bd_session", "", 0)], 303);
   }
-  const guild = path.match(/^\/server\/(\d{17,20})$/)?.[1];
-  if (guild) return server(env, session, guild, form, url);
+  const at = path.match(/^\/server\/(\d{17,20})(?:\/([a-z]+))?$/);
+  if (at) return server(env, session, at[1], at[2] ?? "", form, url);
   if (path === "") return servers(env, session);
   return page("Not found", `<p><a href="${BASE}">Back to the dashboard</a></p>`, 404);
 }
@@ -93,19 +94,22 @@ async function callback(env: Env, req: Request, url: URL): Promise<Response> {
   return go(env.DASHBOARD_URL!, [setCookie("bd_session", token, DAY), setCookie("bd_state", "", 0)]);
 }
 
+function serverIcon(g: { id: string; name: string; icon?: string | null }): string {
+  return g.icon?.match(/^\w+$/)
+    ? `<img src="https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128" alt="">`
+    : `<i>${escape([...g.name][0] ?? "?")}</i>`;
+}
+
 const signOut = (session: Session) =>
   `<form method="post" action="${BASE}/logout"><input type="hidden" name="csrf" value="${session.csrf}"><button class="quiet">Sign out</button></form>`;
 
 async function servers(env: Env, session: Session): Promise<Response> {
   const mine = JSON.parse(session.guilds) as { id: string; name: string; icon?: string | null }[];
-  const joined = new Set((await api<{ id: string }[]>(env, "GET", "/users/@me/guilds?limit=200")).map((g) => g.id));
-  const here = mine.filter((g) => joined.has(g.id));
-  const card = (g: (typeof here)[number]) => {
-    const icon = g.icon?.match(/^\w+$/)
-      ? `<img src="https://cdn.discordapp.com/icons/${g.id}/${g.icon}.png?size=128" alt="">`
-      : `<i>${escape([...g.name][0] ?? "?")}</i>`;
-    return `<a class="card" href="${BASE}/server/${g.id}">${icon}<span>${escape(g.name)}</span><em>Manage →</em></a>`;
-  };
+  // The bot's own list, so names and icons are current even for an older sign-in.
+  const joined = new Map((await api<{ id: string; name: string; icon: string | null }[]>(env, "GET", "/users/@me/guilds?limit=200")).map((g) => [g.id, g]));
+  const here = mine.flatMap((g) => joined.get(g.id) ?? []);
+  const card = (g: (typeof here)[number]) =>
+    `<a class="card" href="${BASE}/server/${g.id}">${serverIcon(g)}<span>${escape(g.name)}</span><em>Manage →</em></a>`;
   return page("Your servers",
     `<p>Signed in as <b>${escape(session.username)}</b>. Pick a server to set up.</p>${here.length
       ? `<div class="grid">${here.map(card).join("")}</div>`
@@ -128,54 +132,115 @@ async function allowed(env: Env, guild: string, user: string): Promise<Guild | n
 }
 
 type Greet = { kind: string; channel_id: string | null; message: string | null };
+type Channel = { id: string; name: string; type: number; position: number };
 
-async function server(env: Env, session: Session, guild: string, form: URLSearchParams | null, url: URL): Promise<Response> {
+const PAGES: Record<string, string> = { leveling: "Leveling", moderation: "Moderation", welcome: "Welcome messages", boost: "Boost messages", look: "Appearance" };
+const GREETINGS: Record<string, string> = { welcome: "greet", boost: "boost" };
+/** Cards whose switch turns a group of commands on or off. */
+const COMMAND_CARDS: Record<string, string> = { moderation: "Moderation", roles: "Roles", giveaways: "Giveaways" };
+const DISCORD_ONLY = [["Verification", "/verifysetup"], ["Applications", "/application create"], ["Embeds", "/embed create"], ["Starboard", "/starboard setup"], ["Autoresponder", "/autoresponder add"], ["Honeypot", "/honeypot setup"]];
+
+const greetingRow = (env: Env, guild: string, kind: string) =>
+  env.DB.prepare("SELECT kind, channel_id, message FROM greetings WHERE guild_id = ? AND kind = ?").bind(guild, kind).first<Greet>();
+
+async function server(env: Env, session: Session, guild: string, section: string, form: URLSearchParams | null, url: URL): Promise<Response> {
   const info = await allowed(env, guild, session.user_id);
   if (!info) return page("No access", `<p>You need <b>Manage Server</b> there, and the bot has to be in the server.</p><p><a href="${BASE}">Back</a></p>`, 403);
-  const channels = (await api<{ id: string; name: string; type: number; position: number }[]>(env, "GET", `/guilds/${guild}/channels`))
-    .filter((c) => c.type === 0 || c.type === 5).sort((a, b) => a.position - b.position);
-  const bot = gateway(env);
+  const home = `${BASE}/server/${guild}`;
+  if (form && section === "toggle") return toggle(env, guild, home, form);
+  if (!section) return modules(env, session, guild, info);
+  if (!PAGES[section]) return page("Not found", `<p><a href="${home}">Back</a></p>`, 404);
 
+  const channels = (await api<Channel[]>(env, "GET", `/guilds/${guild}/channels`))
+    .filter((c) => c.type === 0 || c.type === 5).sort((a, b) => a.position - b.position);
   if (form) {
-    // Only this server's text channels are accepted.
-    const channel = (name: string) => channels.find((c) => c.id === form.get(name))?.id ?? null;
-    const message = (name: string) => (form.get(name) ?? "").replace(/\r\n/g, "\n").trim().slice(0, 2000) || null;
-    const days = Math.min(365, Math.max(0, Math.trunc(Number(form.get("warn_days") || 30)) || 0));
-    const color = form.get("color")?.trim().match(/^#?([0-9a-f]{6})$/i)?.[1];
-    if (form.get("color")?.trim() && !color) return page("Check the colour", `<p>The colour has to look like <b>#ff0000</b>. Nothing was saved.</p><p><a href="${BASE}/server/${guild}">Back</a></p>`, 400);
-    await bot.configure(guild, { enabled: form.get("leveling") === "on", channel: channel("level_channel") });
-    await env.DB.prepare("INSERT INTO mod_config (guild_id, log_channel_id, warn_days) VALUES (?, ?, ?) ON CONFLICT (guild_id) DO UPDATE SET log_channel_id = excluded.log_channel_id, warn_days = excluded.warn_days")
-      .bind(guild, channel("log_channel"), days).run();
-    for (const kind of ["greet", "boost"]) {
-      await env.DB.prepare("INSERT INTO greetings (guild_id, kind, channel_id, message) VALUES (?, ?, ?, ?) ON CONFLICT (guild_id, kind) DO UPDATE SET channel_id = excluded.channel_id, message = excluded.message")
-        .bind(guild, kind, channel(`${kind}_channel`), message(`${kind}_message`)).run();
-    }
-    if (color) await env.DB.prepare("INSERT OR REPLACE INTO guild_style (guild_id, color) VALUES (?, ?)").bind(guild, parseInt(color, 16)).run();
-    else await env.DB.prepare("DELETE FROM guild_style WHERE guild_id = ?").bind(guild).run();
-    return go(`${BASE}/server/${guild}?saved=1`, [], 303);
+    const problem = await save(env, guild, section, form, channels);
+    if (problem) return page("Check the colour", `<p>${problem} Nothing was saved.</p><p><a href="${home}/${section}">Back</a></p>`, 400);
+    return go(`${home}/${section}?saved=1`, [], 303);
   }
 
-  const [level, mod, greets, style] = await Promise.all([
-    bot.levelSettings(guild),
-    env.DB.prepare("SELECT log_channel_id, warn_days FROM mod_config WHERE guild_id = ?").bind(guild).first<{ log_channel_id: string | null; warn_days: number | null }>(),
-    env.DB.prepare("SELECT kind, channel_id, message FROM greetings WHERE guild_id = ?").bind(guild).all<Greet>(),
-    env.DB.prepare("SELECT color FROM guild_style WHERE guild_id = ?").bind(guild).first<{ color: number }>(),
-  ]);
   const pick = (name: string, label: string, chosen: string | null | undefined, none: string) =>
     `<label>${label}<select name="${name}"><option value="">${none}</option>${channels.map((c) => `<option value="${c.id}"${c.id === chosen ? " selected" : ""}># ${escape(c.name)}</option>`).join("")}</select></label>`;
-  const greeting = (kind: string, title: string) => {
-    const g = greets.results.find((r) => r.kind === kind);
-    return `<section class="panel"><h2>${title}</h2>${pick(`${kind}_channel`, "Channel", g?.channel_id, "Off")}<label>Message<textarea name="${kind}_message" rows="4" maxlength="2000" placeholder="Leave empty for the usual message">\n${escape(g?.message ?? "")}</textarea></label></section>`;
+  let fields: string;
+  if (section === "leveling") {
+    const level = await gateway(env).levelSettings(guild);
+    fields = `<label class="check"><input type="checkbox" name="leveling"${level.enabled ? " checked" : ""}> Members earn XP</label>${pick("channel", "Level-up messages", level.channel_id, "Where the member is chatting")}`;
+  } else if (section === "moderation") {
+    const mod = await env.DB.prepare("SELECT log_channel_id, warn_days FROM mod_config WHERE guild_id = ?").bind(guild).first<{ log_channel_id: string | null; warn_days: number | null }>();
+    fields = `${pick("channel", "Moderation log", mod?.log_channel_id, "Off")}<label>Warnings last (days, 0 = forever)<input type="number" name="warn_days" min="0" max="365" value="${mod?.warn_days ?? 30}"></label>`;
+  } else if (section === "look") {
+    const style = await env.DB.prepare("SELECT color FROM guild_style WHERE guild_id = ?").bind(guild).first<{ color: number }>();
+    fields = `<label>Colour of the bot's responses<input type="text" name="color" maxlength="7" placeholder="#3fbfbb" value="${style ? `#${style.color.toString(16).padStart(6, "0")}` : ""}"></label>`;
+  } else {
+    const g = await greetingRow(env, guild, GREETINGS[section]);
+    fields = `${pick("channel", "Channel", g?.channel_id, "Off")}<label>Message<textarea name="message" rows="5" maxlength="2000" placeholder="Leave empty for the usual message">\n${escape(g?.message ?? "")}</textarea></label>
+<p>You can use <code>{user}</code> <code>{server_name}</code> <code>{server_membercount}</code> <code>{embed:name}</code>. <b>/variables</b> lists them all.</p>`;
+  }
+  return page(PAGES[section],
+    `<p><a href="${home}">← ${escape(info.name)} modules</a></p>${url.searchParams.has("saved") ? `<p class="saved">Saved.</p>` : ""}
+<form method="post" action="${home}/${section}"><input type="hidden" name="csrf" value="${session.csrf}"><section class="panel">${fields}</section>
+<p class="save"><button>Save changes</button></p></form>`, 200, info.name);
+}
+
+/** The first thing shown for a server: every module, with its switch. */
+async function modules(env: Env, session: Session, guild: string, info: Guild): Promise<Response> {
+  const home = `${BASE}/server/${guild}`;
+  const [level, off, greet, boost] = await Promise.all([
+    gateway(env).levelSettings(guild), offModules(env, guild), greetingRow(env, guild, "greet"), greetingRow(env, guild, "boost"),
+  ]);
+  const card = (key: string, title: string, about: string, on: boolean | null, manage: boolean) => {
+    const power = on === null ? "" : `<form method="post" action="${home}/toggle"><input type="hidden" name="csrf" value="${session.csrf}"><input type="hidden" name="module" value="${key}"><input type="hidden" name="state" value="${on ? "off" : "on"}"><button class="switch" role="switch" aria-checked="${on}" aria-label="Turn ${title} ${on ? "off" : "on"}"></button></form>`;
+    return `<section class="panel module"><div><h2>${title}</h2>${power}</div><p>${about}</p>${manage ? `<a class="button small" href="${home}/${key}">Manage</a>` : ""}</section>`;
   };
   return page(info.name,
-    `<p><a href="${BASE}">← Your servers</a></p>${url.searchParams.has("saved") ? `<p class="saved">Saved.</p>` : ""}
-<form method="post" action="${BASE}/server/${guild}"><input type="hidden" name="csrf" value="${session.csrf}">
-<div class="grid two">
-<section class="panel"><h2>Leveling</h2><label class="check"><input type="checkbox" name="leveling"${level.enabled ? " checked" : ""}> Members earn XP</label>${pick("level_channel", "Level-up messages", level.channel_id, "Where the member is chatting")}</section>
-<section class="panel"><h2>Moderation</h2>${pick("log_channel", "Moderation log", mod?.log_channel_id, "Off")}<label>Warnings last (days, 0 = forever)<input type="number" name="warn_days" min="0" max="365" value="${mod?.warn_days ?? 30}"></label></section>
-${greeting("greet", "Welcome messages")}${greeting("boost", "Boost messages")}
-<section class="panel wide"><h2>Look</h2><label>Colour of the bot's responses<input type="text" name="color" maxlength="7" placeholder="#3fbfbb" value="${style ? `#${style.color.toString(16).padStart(6, "0")}` : ""}"></label>
-<p>Messages can use <code>{user}</code> <code>{server_name}</code> <code>{server_membercount}</code> <code>{embed:name}</code>. <b>/variables</b> lists them all.</p></section>
+    `<p class="where">${serverIcon({ id: guild, name: info.name, icon: info.icon })}<a href="${BASE}">← Your servers</a></p>
+<div class="grid">
+${card("leveling", "Leveling", "XP, ranks and level-up messages.", !!level.enabled, true)}
+${card("moderation", "Moderation", "Bans, warnings, jail and the mod log.", !off.has("Moderation"), true)}
+${card("welcome", "Welcome", "Greets members when they join.", !!greet?.channel_id, true)}
+${card("boost", "Boost messages", "Thanks members who boost.", !!boost?.channel_id, true)}
+${card("roles", "Role management", "Commands like <code>/addrole</code> and <code>/roleall</code>.", !off.has("Roles"), false)}
+${card("giveaways", "Giveaways", "Run giveaways with <code>/gw</code>.", !off.has("Giveaways"), false)}
+${card("look", "Appearance", "The colour of the bot's responses.", null, true)}
 </div>
-<p class="save"><button>Save changes</button></p></form>`, 200, "Server settings");
+<h2>Set up in Discord</h2><div class="grid">${DISCORD_ONLY.map(([title, command]) => `<section class="panel module"><div><h2>${title}</h2></div><p><code>${command}</code></p></section>`).join("")}</div>`, 200, "Modules");
+}
+
+async function toggle(env: Env, guild: string, home: string, form: URLSearchParams): Promise<Response> {
+  const key = form.get("module") ?? "";
+  const on = form.get("state") === "on";
+  if (key === "leveling") {
+    await gateway(env).configure(guild, { enabled: on });
+  } else if (COMMAND_CARDS[key] && SWITCHABLE.includes(COMMAND_CARDS[key])) {
+    await switchModule(env, guild, COMMAND_CARDS[key], on);
+  } else if (GREETINGS[key]) {
+    // These are on when they have a channel, so turning one on means choosing it.
+    if (on) return go(`${home}/${key}`, [], 303);
+    await env.DB.prepare("UPDATE greetings SET channel_id = NULL WHERE guild_id = ? AND kind = ?").bind(guild, GREETINGS[key]).run();
+  }
+  return go(home, [], 303);
+}
+
+/** Saves one module's page. Returns what was wrong with it, if anything. */
+async function save(env: Env, guild: string, section: string, form: URLSearchParams, channels: Channel[]): Promise<string | null> {
+  // Only this server's text channels are accepted.
+  const channel = channels.find((c) => c.id === form.get("channel"))?.id ?? null;
+  if (section === "leveling") {
+    await gateway(env).configure(guild, { enabled: form.get("leveling") === "on", channel });
+  } else if (section === "moderation") {
+    const days = Math.min(365, Math.max(0, Math.trunc(Number(form.get("warn_days") || 30)) || 0));
+    await env.DB.prepare("INSERT INTO mod_config (guild_id, log_channel_id, warn_days) VALUES (?, ?, ?) ON CONFLICT (guild_id) DO UPDATE SET log_channel_id = excluded.log_channel_id, warn_days = excluded.warn_days")
+      .bind(guild, channel, days).run();
+  } else if (section === "look") {
+    const typed = form.get("color")?.trim();
+    const color = typed?.match(/^#?([0-9a-f]{6})$/i)?.[1];
+    if (typed && !color) return "The colour has to look like <b>#ff0000</b>.";
+    if (color) await env.DB.prepare("INSERT OR REPLACE INTO guild_style (guild_id, color) VALUES (?, ?)").bind(guild, parseInt(color, 16)).run();
+    else await env.DB.prepare("DELETE FROM guild_style WHERE guild_id = ?").bind(guild).run();
+  } else {
+    const message = (form.get("message") ?? "").replace(/\r\n/g, "\n").trim().slice(0, 2000) || null;
+    await env.DB.prepare("INSERT INTO greetings (guild_id, kind, channel_id, message) VALUES (?, ?, ?, ?) ON CONFLICT (guild_id, kind) DO UPDATE SET channel_id = excluded.channel_id, message = excluded.message")
+      .bind(guild, GREETINGS[section], channel, message).run();
+  }
+  return null;
 }

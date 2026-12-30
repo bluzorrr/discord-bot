@@ -13,6 +13,7 @@ import { runPrefix } from "./prefix.ts";
 import { rateForm, rateSubmit } from "./rate.ts";
 import { helpPage } from "./helppage.ts";
 import { dashboard } from "./dashboard.ts";
+import { isOff, OFF_MESSAGE } from "./modules.ts";
 import { autoresponderCommand, autoresponderAutocomplete } from "./autoresponder.ts";
 import { snipeCommand } from "./snipe.ts";
 import { starboardCommand } from "./starboard.ts";
@@ -103,6 +104,7 @@ export default {
     }
 
     const name = i.data!.name;
+    if (await isOff(env, i.guild_id, name)) return reply(OFF_MESSAGE);
     if (name === "gw") return giveawayCommand(env, ctx, i);
     if (name === "application") return applicationCommand(env, ctx, i);
     if (name === "honeypot") return honeypotCommand(env, ctx, i);
