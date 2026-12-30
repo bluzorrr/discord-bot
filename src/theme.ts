@@ -70,17 +70,24 @@ button:hover,.button:hover{background:var(--red5);color:#fff;transform:translate
 button::after,.button::after{content:"";position:absolute;top:0;left:-120%;width:80%;height:100%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.22),transparent);transform:skewX(-22deg);transition:left .65s var(--ease)}
 button:hover::after,.button:hover::after{left:150%}
 button.quiet{background:var(--surface);border-color:var(--line);box-shadow:none;color:#e4e4e7}button.quiet:hover{border-color:rgba(239,68,68,.45);background:var(--elevated)}
-.save{position:sticky;bottom:16px;z-index:5;display:flex;justify-content:flex-end;margin:0}
+.save{position:sticky;bottom:24px;z-index:5;display:flex;justify-content:flex-end;margin:24px 0 0}
+.save[hidden]{display:none}.save button{animation:up .35s var(--ease) both}
 .saved{border:1px solid rgba(52,211,153,.4);background:rgba(6,78,59,.35);color:#a7f3d0;border-radius:10px;padding:11px 16px;font:500 13px var(--mono)}
 details{padding:14px 18px;margin:10px 0}summary{cursor:pointer;color:var(--dim)}summary b{font-family:var(--display);margin-right:6px}
 @media(max-width:560px){nav{gap:14px;font-size:13px}.brand span{display:none}.grid{grid-template-columns:1fr}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 `;
 
+// The one script: Save shows only while the form differs from what is saved. Without scripts it always shows.
+const SAVE_SCRIPT = `for(const form of document.forms){const bar=form.querySelector(".save");if(!bar)continue;const read=()=>new URLSearchParams(new FormData(form)).toString();const fields=[...form.elements];
+const saved=new URLSearchParams(fields.flatMap(f=>!f.name?[]:f.type==="checkbox"?(f.defaultChecked?[[f.name,f.value]]:[]):f.tagName==="SELECT"?[[f.name,([...f.options].find(o=>o.defaultSelected)||f.options[0]).value]]:[[f.name,f.defaultValue]])).toString();
+const check=()=>{bar.hidden=read()===saved};form.addEventListener("input",check);form.addEventListener("change",check);addEventListener("pageshow",check);check()}`;
+
 export function page(title: string, body: string, status = 200, eyebrow = "Discord bot"): Response {
   // The last word of the heading takes the red gradient.
   const words = escape(title).split(" ");
   const last = words.pop()!;
+  const nonce = crypto.randomUUID().replaceAll("-", "");
   return new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escape(title)} · BluzorDev</title>
 <link rel="icon" href="${SITE}/favicon.ico">
@@ -89,11 +96,11 @@ export function page(title: string, body: string, status = 200, eyebrow = "Disco
 <style>${CSS}</style>
 <header><div><a class="brand" href="${SITE}/home"><img src="${SITE}/verified.png" alt=""><span>Bluzor<b>Dev</b></span></a>
 <nav><a href="${SITE}/home">Home</a><a href="${COMMANDS_URL}">Commands</a><a href="${DASHBOARD_LINK}">Dashboard</a></nav></div></header>
-<main><p class="eyebrow">${escape(eyebrow)}</p><h1>${words.length ? `${words.join(" ")} ` : ""}<span>${last}</span></h1>${body}</main></html>`, {
+<main><p class="eyebrow">${escape(eyebrow)}</p><h1>${words.length ? `${words.join(" ")} ` : ""}<span>${last}</span></h1>${body}</main><script nonce="${nonce}">${SAVE_SCRIPT}</script></html>`, {
     status,
     headers: {
       "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer",
-      "content-security-policy": `default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src ${SITE} https://cdn.discordapp.com; form-action 'self'; frame-ancestors 'none'`,
+      "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src ${SITE} https://cdn.discordapp.com; form-action 'self'; frame-ancestors 'none'`,
     },
   });
 }
