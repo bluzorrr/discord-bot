@@ -1,6 +1,7 @@
 /** /gw: commands, the preview and its editor, and the buttons on giveaway messages. */
 import { type Env, type Interaction, type Result, type Option, api, embeds, body, forEdit, V2, defer, reply, has, isOwner, ok, no, note, optionMap, PERM, DANGEROUS } from "./discord.ts";
 import { type Bonus, type Giveaway, preview, button, row, duration as spell } from "./gwview.ts";
+import { mention } from "./blocks.ts";
 import { PREVIEW_SECONDS, type Draft } from "./gwstore.ts";
 import { gateway } from "./leveling.ts";
 
@@ -63,8 +64,8 @@ export async function giveawayCommand(env: Env, ctx: ExecutionContext, i: Intera
 
   if (first.name === "blacklists") {
     if (!(await canHost(env, i))) return reply("You need the Manage Server permission or a giveaway host role.");
-    const list = await bot.gwBlacklist(guild);
-    return reply(list.length ? `**Giveaway blacklist**\n${list.map((b) => (b.kind === "role" ? `<@&${b.target}>` : `<@${b.target}>`)).join("\n")}`.slice(0, 3900) : "Nothing is blacklisted.", "plain");
+    const list = await bot.blockList(guild, "giveaways");
+    return reply(list.length ? `**Giveaway blacklist**\n${list.map(mention).join("\n")}`.slice(0, 3900) : "Nothing is blacklisted.", "plain");
   }
 
   if (["host", "blacklist"].includes(first.name)) {
@@ -76,14 +77,19 @@ export async function giveawayCommand(env: Env, ctx: ExecutionContext, i: Intera
       return reply(added ? `<@&${role}> can now host giveaways. Run this again to remove it.` : `<@&${role}> can no longer host giveaways.`, "success");
     }
     const o = optionMap(first.options);
-    if (!o.user && !o.role) return reply("Choose a user or a role.");
+    if (!o.user && !o.role && !o.channel) return reply("Choose a user, a role or a channel.");
     if (o.role === guild) return reply("Pick a role other than @everyone.");
     const lines: string[] = [];
-    for (const [kind, target] of [["user", o.user], ["role", o.role]] as const) {
+    for (const [kind, target] of [["user", o.user], ["role", o.role], ["channel", o.channel]] as const) {
       if (!target) continue;
-      const added = await bot.gwToggleBlacklist(guild, kind, target);
-      const name = kind === "role" ? `<@&${target}>` : `<@${target}>`;
-      lines.push(added ? `${name} can't win or enter giveaways now. Run this again to undo it.` : `${name} is off the blacklist.`);
+      const added = !(await bot.isBlocked(guild, "giveaways", { user: target, roles: [target], channel: target }));
+      if (!(await bot.blockSet(guild, "giveaways", kind, target, added))) {
+        lines.push("The blacklist is full. Remove something first.");
+        continue;
+      }
+      const name = mention({ kind, target });
+      const effect = kind === "channel" ? `Giveaways can't be posted in ${name} and messages there don't count.` : `${name} can't win or enter giveaways now.`;
+      lines.push(added ? `${effect} Run this again to undo it.` : `${name} is off the blacklist.`);
     }
     return reply(lines.join("\n"), "success");
   }

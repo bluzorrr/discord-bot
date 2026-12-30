@@ -3,6 +3,7 @@ import { type Env, type User, type PrefixMessage, api, send, avatarUrl, sometime
 import * as xp from "./xp.ts";
 import { createJobs, startJob, runJob } from "./bulk.ts";
 import * as gw from "./gwstore.ts";
+import * as bl from "./blocks.ts";
 import { greet, type Greeting } from "./messages.ts";
 import { spring, daily, type Trap, type Hit } from "./honeypot.ts";
 import { respond, matches, type Responder } from "./autoresponder.ts";
@@ -45,6 +46,7 @@ export class Gateway extends DurableObject<Env> {
     xp.createTables(this.ctx.storage.sql);
     createJobs(this.ctx.storage.sql);
     gw.createGiveawayTables(this.ctx.storage.sql);
+    bl.createBlockTables(this.ctx.storage.sql);
     sn.createSnipeTables(this.ctx.storage.sql);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS replies (id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT, at INTEGER)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS starring (message_id TEXT PRIMARY KEY, job TEXT)");
@@ -162,13 +164,16 @@ export class Gateway extends DurableObject<Env> {
     if (set === null || at < set) await this.ctx.storage.setAlarm(at);
   }
 
+  // Used by /blacklist and the dashboard.
+  blockList(guild: string, area: bl.Area) { return bl.blocks(this.ctx.storage.sql, guild, area); }
+  blockSet(guild: string, area: bl.Area, kind: bl.BlockKind, target: string, on: boolean) { return bl.setBlock(this.ctx.storage.sql, guild, area, kind, target, on); }
+  isBlocked(guild: string, area: bl.Area, who: { user?: string; roles?: string[]; channel?: string }) { return bl.blocked(this.ctx.storage.sql, guild, area, who); }
+
   // Used by /gw.
   gwDraft(draft: gw.Draft) { return gw.createDraft(this.ctx.storage.sql, draft); }
   gwGet(guild: string, id: string) { return gw.get(this.ctx.storage.sql, guild, id); }
   gwUpdate(guild: string, id: string, changes: Partial<gw.Draft>) { return gw.update(this.ctx.storage.sql, guild, id, changes); }
   gwPeople(guild: string, id: string, page: number) { return gw.participants(this.ctx.storage.sql, guild, id, page); }
-  gwBlacklist(guild: string) { return gw.blacklist(this.ctx.storage.sql, guild); }
-  gwToggleBlacklist(guild: string, kind: gw.ListKind, target: string) { return gw.toggleBlacklist(this.ctx.storage.sql, guild, kind, target); }
   async gwClaim(guild: string, id: string, user: string) {
     const result = gw.claim(this.ctx.storage.sql, guild, id, user);
     if (result.good) await this.wakeBy(Date.now() + 2000);
@@ -385,8 +390,9 @@ export class Gateway extends DurableObject<Env> {
     } else if (t === "MESSAGE_CREATE") {
       sn.watchSnipes(this.ctx.storage.sql, t, d);
       if (d.guild_id && !d.author.bot && !d.webhook_id && (d.type === 0 || d.type === 19)) {
-        gw.countMessage(this.ctx.storage.sql, d.guild_id, d.author.id); // for giveaway requirements
-        let work = xp.addMessage(this.ctx.storage.sql, d.guild_id, d.author.id, d.channel_id);
+        const who = { user: d.author.id, roles: d.member?.roles ?? [], channel: d.channel_id };
+        if (!bl.blocked(this.ctx.storage.sql, d.guild_id, "giveaways", who)) gw.countMessage(this.ctx.storage.sql, d.guild_id, d.author.id); // for giveaway requirements
+        let work = !bl.blocked(this.ctx.storage.sql, d.guild_id, "leveling", who) && xp.addMessage(this.ctx.storage.sql, d.guild_id, d.author.id, d.channel_id);
         if (/^b!\S/i.test(d.content ?? "")) {
           const message: PrefixMessage = {
             id: d.id, guild_id: d.guild_id, channel_id: d.channel_id, content: d.content,

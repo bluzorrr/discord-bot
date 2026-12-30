@@ -9,6 +9,7 @@ import { choose, emojiOf, type Menu } from "./rolemenu.ts";
 import { setup as setTrap, type Trap } from "./honeypot.ts";
 import type { Responder } from "./autoresponder.ts";
 import { channelPermissions } from "./access.ts";
+import { MAX_BLOCKS, type Area, type BlockKind } from "./blocks.ts";
 
 export interface Role { id: string; name: string; position: number; permissions: string; managed: boolean }
 export interface Channel { id: string; name: string; type: number; position: number }
@@ -70,10 +71,87 @@ async function assignable(p: Panel): Promise<Role[]> {
     .sort((a, b) => b.position - a.position);
 }
 
+// --- blacklists, shown on the giveaway, leveling and application pages
+
+const BLOCKED: Record<Area, string> = {
+  giveaways: "They can't enter or win. Giveaways can't be posted in a listed channel, and messages there don't count.",
+  leveling: "They earn no XP, and neither does anything typed in a listed channel.",
+  applications: "They can't apply, and nobody can apply from a listed channel.",
+};
+
+async function memberName(p: Panel, id: string): Promise<string> {
+  return api<{ username: string }>(p.env, "GET", `/users/${id}`).then((u) => u.username, () => id);
+}
+
+export async function blacklistSection(p: Panel, area: Area, path: string): Promise<string> {
+  const list = await gateway(p.env).blockList(p.guild, area);
+  const names = await Promise.all(list.map(async (b) => {
+    if (b.kind === "role") return `@${p.roles.find((r) => r.id === b.target)?.name ?? "deleted role"}`;
+    if (b.kind === "channel") return `# ${p.channels.find((c) => c.id === b.target)?.name ?? "other channel"}`;
+    return `@${await memberName(p, b.target)}`;
+  }));
+  const rows = list.map((b, n) => item(escape(names[n]), b.kind === "user" ? "Member" : b.kind === "role" ? "Role" : "Channel",
+    remove(p, path, { action: "unblock", target: b.target }))).join("");
+  const roles = p.roles.filter((r) => r.id !== p.guild && !list.some((b) => b.target === r.id)).sort((a, b) => b.position - a.position);
+  const channels = p.channels.filter((c) => !list.some((b) => b.target === c.id));
+  return `<h2>Blacklist</h2><section class="panel"><p>${BLOCKED[area]}</p>${rows}
+<form method="post" action="${path}">${hidden(p, { action: "block" })}${select("block_role", "Role", options(roles, null, "None", "@"))}${select("block_channel", "Channel", options(channels, null, "None", "# "))}
+${input("block_member", "Member (username or ID)", "", `maxlength="40" autocomplete="off"`)}<button class="small">Add to blacklist</button></form></section>`;
+}
+
+/** Handles the two blacklist forms. Returns null when the form was for something else. */
+export async function blacklistAction(p: Panel, area: Area, path: string): Promise<Response | null> {
+  const action = p.form && text(p.form, "action");
+  if (action !== "block" && action !== "unblock") return null;
+  const bot = gateway(p.env);
+  if (action === "unblock") {
+    const found = (await bot.blockList(p.guild, area)).find((b) => b.target === text(p.form!, "target"));
+    if (found) await bot.blockSet(p.guild, area, found.kind, found.target, false);
+    return done(path);
+  }
+  const add: [BlockKind, string][] = [];
+  const role = text(p.form!, "block_role");
+  if (p.roles.some((r) => r.id === role && r.id !== p.guild)) add.push(["role", role]);
+  const channel = text(p.form!, "block_channel");
+  if (p.channels.some((c) => c.id === channel)) add.push(["channel", channel]);
+  const member = text(p.form!, "block_member").replace(/^<@!?(\d+)>$/, "$1").replace(/^@/, "");
+  if (member) {
+    let id = /^\d{17,20}$/.test(member) ? member : undefined;
+    if (!id) {
+      const found = await api<{ user: { id: string; username: string } }[]>(p.env, "GET", `/guilds/${p.guild}/members/search?query=${encodeURIComponent(member)}&limit=20`)
+        .catch((err) => (console.error(err), []));
+      id = found.find((m) => m.user.username.toLowerCase() === member.toLowerCase())?.user.id;
+    }
+    if (!id) return problem(p, path, "I couldn't find that member. Use their exact username (not their display name) or their ID.");
+    add.push(["user", id]);
+  }
+  if (!add.length) return problem(p, path, "Choose a role or a channel, or type a member.");
+  if ((await bot.blockList(p.guild, area)).length + add.length > MAX_BLOCKS) return problem(p, path, `A blacklist can hold ${MAX_BLOCKS} entries. Remove one first.`);
+  for (const [kind, target] of add) await bot.blockSet(p.guild, area, kind, target, true);
+  return done(path);
+}
+
+// --- applications
+
+export async function applications(p: Panel): Promise<Response> {
+  const path = `${p.home}/applications`;
+  const handled = await blacklistAction(p, "applications", path);
+  if (handled) return handled;
+  const { results } = await p.env.DB.prepare("SELECT name, data FROM apps WHERE guild_id = ? ORDER BY name").bind(p.guild).all<{ name: string; data: string }>();
+  const list = results.map((row) => {
+    const app = JSON.parse(row.data) as { open: boolean; questions: string[] };
+    return item(escape(row.name), `${app.open ? "Open" : "Closed"} · ${app.questions.length} question${app.questions.length === 1 ? "" : "s"}`, "");
+  }).join("");
+  return show(p, "Applications", `<section class="panel">${list || "<p>No applications yet.</p>"}<p>Make and edit them in Discord with <code>/application</code>.</p></section>
+${await blacklistSection(p, "applications", path)}`);
+}
+
 // --- giveaways
 
 export async function giveaways(p: Panel): Promise<Response> {
   const path = `${p.home}/giveaways`;
+  const handled = await blacklistAction(p, "giveaways", path);
+  if (handled) return handled;
   const bot = gateway(p.env);
   const roles = await assignable(p);
   const anyRole = p.roles.filter((r) => r.id !== p.guild).sort((a, b) => b.position - a.position);
@@ -128,6 +206,7 @@ export async function giveaways(p: Panel): Promise<Response> {
   return show(p, "Giveaways", `
 <section class="panel"><h2>Host roles</h2><p>Members with these roles can run giveaways, as can anyone with Manage Server.</p>${hostList}
 <form method="post" action="${path}">${hidden(p, { action: "add-host" })}${select("role", "Add a host role", options(anyRole.filter((r) => !hosts.includes(r.id)), null, "Choose a role", "@"))}<button class="small">Add role</button></form></section>
+${await blacklistSection(p, "giveaways", path)}
 <h2>Templates</h2><section class="panel">${templates || "<p>No templates yet.</p>"}<p>Start one in Discord with <code>/gw template</code>. You get a preview before it goes live.</p></section>
 <h2>${editing ? `Edit “${escape(editing.name)}”` : "New template"}</h2>
 <form method="post" action="${path}">${hidden(p, { action: "save" })}<section class="panel">

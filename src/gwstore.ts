@@ -1,10 +1,10 @@
 /** Giveaway data and drawing. Runs inside the Durable Object, so entries and draws never race. */
 import { type Env, api, send, embeds, ok, note } from "./discord.ts";
 import { view, claimButton, type Giveaway } from "./gwview.ts";
+import { blocked } from "./blocks.ts";
 
 type Sql = { exec(query: string, ...bindings: unknown[]): { toArray(): any[] } };
 export type Draft = Omit<Giveaway, "id" | "state" | "ends_at" | "created" | "message_id">;
-export type ListKind = "role" | "user";
 
 /** How long a preview waits to be started. */
 export const PREVIEW_SECONDS = 900;
@@ -17,7 +17,6 @@ export function createGiveawayTables(sql: Sql): void {
   // claimed: 1 has the prize, 0 still has time to claim, -1 ran out of time.
   sql.exec("CREATE TABLE IF NOT EXISTS won (giveaway TEXT, user_id TEXT, claimed INTEGER, claim_by INTEGER, PRIMARY KEY (giveaway, user_id))");
   sql.exec("CREATE TABLE IF NOT EXISTS hosts (guild_id TEXT, role_id TEXT, PRIMARY KEY (guild_id, role_id))");
-  sql.exec("CREATE TABLE IF NOT EXISTS blacklist (guild_id TEXT, kind TEXT, target TEXT, PRIMARY KEY (guild_id, target))");
   sql.exec("CREATE TABLE IF NOT EXISTS activity (guild_id TEXT, user_id TEXT, day TEXT, n INTEGER, PRIMARY KEY (guild_id, user_id))");
   // DMs and winner roles wait here so one run never makes too many requests.
   sql.exec("CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, user_id TEXT, text TEXT)");
@@ -70,6 +69,7 @@ export function createDraft(sql: Sql, draft: Draft): Giveaway {
 export async function start(env: Env, sql: Sql, guild: string, id: string): Promise<string | null> {
   const g = get(sql, guild, id);
   if (!g || g.state !== "draft") return "That preview is no longer waiting to be started.";
+  if (blocked(sql, guild, "giveaways", { channel: g.channel_id })) return `<#${g.channel_id}> is blacklisted for giveaways. Pick another channel.`;
   const live: Giveaway = { ...g, state: "active", ends_at: now() + g.duration };
   save(sql, live); // claimed before posting, so a double click can't post it twice
   try {
@@ -83,10 +83,6 @@ export async function start(env: Env, sql: Sql, guild: string, id: string): Prom
   }
 }
 
-export const blacklisted = (sql: Sql, guild: string, user: string, roles: string[]): boolean =>
-  sql.exec("SELECT kind, target FROM blacklist WHERE guild_id = ?", guild).toArray()
-    .some((b) => (b.kind === "user" ? b.target === user : roles.includes(b.target)));
-
 export interface Entry { text: string; good: boolean; refresh?: { path: string; message: ReturnType<typeof view> } }
 
 export function enter(sql: Sql, guild: string, id: string, user: string, roles: string[], hasTag: boolean): Entry {
@@ -97,7 +93,7 @@ export function enter(sql: Sql, guild: string, id: string, user: string, roles: 
     sql.exec("DELETE FROM entries WHERE giveaway = ? AND user_id = ?", id, user);
     text = "You left the giveaway.";
   } else {
-    if (blacklisted(sql, guild, user, roles)) return { text: "You're not allowed to enter giveaways here.", good: false };
+    if (blocked(sql, guild, "giveaways", { user, roles })) return { text: "You're not allowed to enter giveaways here.", good: false };
     if (!g.bypass_role || !roles.includes(g.bypass_role)) {
       if (g.required_role && !roles.includes(g.required_role)) return { text: `You need the <@&${g.required_role}> role to enter.`, good: false };
       if (g.server_tag && !hasTag) return { text: "You need to wear this server's tag to enter.", good: false };
@@ -148,7 +144,7 @@ async function draw(env: Env, sql: Sql, g: Giveaway, amount: number, random = Ma
       if (String(err).includes(": 404 ")) continue; // left the server
       console.error(err);
     }
-    if (blacklisted(sql, g.guild_id, user_id, roles)) continue;
+    if (blocked(sql, g.guild_id, "giveaways", { user: user_id, roles })) continue;
     sql.exec("INSERT OR IGNORE INTO won VALUES (?, ?, ?, ?)", g.id, user_id, g.claim ? 0 : 1, g.claim ? now() + g.claim : null);
     if (!g.claim) giveRole(sql, g, user_id);
     picked.push(user_id);
@@ -221,19 +217,6 @@ export function toggleHost(sql: Sql, guild: string, role: string): boolean {
   sql.exec("INSERT INTO hosts VALUES (?, ?)", guild, role);
   return true;
 }
-
-/** Returns true if the target is now blacklisted, false if it was taken off. */
-export function toggleBlacklist(sql: Sql, guild: string, kind: ListKind, target: string): boolean {
-  if (sql.exec("SELECT 1 FROM blacklist WHERE guild_id = ? AND target = ?", guild, target).toArray().length) {
-    sql.exec("DELETE FROM blacklist WHERE guild_id = ? AND target = ?", guild, target);
-    return false;
-  }
-  sql.exec("INSERT INTO blacklist VALUES (?, ?, ?)", guild, kind, target);
-  return true;
-}
-
-export const blacklist = (sql: Sql, guild: string): { kind: ListKind; target: string }[] =>
-  sql.exec("SELECT kind, target FROM blacklist WHERE guild_id = ? ORDER BY kind, target", guild).toArray();
 
 /** Ends what is due, moves on unclaimed prizes and empties the outbox. Returns when to run next, in ms, or null. */
 export async function tick(env: Env, sql: Sql): Promise<number | null> {

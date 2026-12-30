@@ -59,6 +59,7 @@ globalThis.fetch = (async (url: string, init: any) => {
   if (path === "/guilds/900000000000000001") return Response.json({ name: "Mine", owner_id: "x", roles: [{ id: "900000000000000001", name: "@everyone", position: 0, permissions: "0" }, { id: "boss", name: "Boss", position: 5, permissions: String(32n | 4n | (1n << 28n) | 3072n) }, { id: "800000000000000001", name: "Member", position: 1, permissions: "0" }, { id: "800000000000000002", name: "Admin", position: 2, permissions: "8" }, { id: "botrole", name: "Bot", position: 10, permissions: "8" }] });
   if (path === "/guilds/900000000000000001/members/app") return Response.json({ roles: ["botrole"] });
   if (path === "/guilds/900000000000000001/members/700000000000000001") return Response.json({ roles: dashRoles });
+  if (path.startsWith("/guilds/900000000000000001/members/search")) return Response.json([{ user: { id: "700000000000000009", username: "spammer" } }]);
   if (path === "/guilds/900000000000000001/channels") return Response.json([{ id: "555", name: "general", type: 0, position: 0 }]);
   calls.push(`${init.method} ${path}`);
   if (init.method !== "GET" && init.body) {
@@ -675,6 +676,31 @@ const press = (custom_id: string, message: any) => interact(3, { custom_id }, { 
 for (const id of ["em:title:x", "rm:settings:x", "ae:open:x", "hist:daily:0", "warns:1:0"]) assert.match(text(await press(id, { id: "m", ...theirs })), /Only the person who ran/);
 assert.match(text(await press("warns:1:0", { id: "m", referenced_message: { author: { id: "someone" } } })), /Only the person who ran/);
 assert.doesNotMatch(JSON.stringify(await press("lb:0", { id: "m", ...theirs })), /Only the person who ran/);
+// blacklists: giveaways, XP and applications, by member, role or channel
+env.OWNER_ID = "me";
+const bl = (action: string, o: Record<string, any>, who = {}) => cmdRun("blacklist", [{ name: action, options: opts(o) }], who);
+assert.match(text(await bl("add", { area: "leveling", user: "x" }, { user: "other", permissions: "0" })), /Manage Server/);
+const talker = "123456789012345691";
+const xpOf = () => (own.prepare("SELECT xp FROM xp WHERE guild_id='g' AND user_id=?").get(talker) as any)?.xp;
+await bot.configure("g", { enabled: true });
+const talk = () => gw({ op: 0, s: 30, t: "MESSAGE_CREATE", d: { id: "9", guild_id: "g", channel_id: "c", type: 0, content: "hello", author: { id: talker }, member: { roles: ["low"] }, mentions: [] } });
+for (const target of [{ channel: "c" }, { role: "low" }, { user: talker }]) {
+  assert.match(text(await bl("add", { area: "leveling", ...target })), /is blacklisted/);
+  await talk();
+  assert.equal(xpOf(), undefined);
+  assert.match(text(await bl("remove", { area: "leveling", ...target })), /off the leveling blacklist/);
+}
+await talk();
+assert.ok(xpOf() >= 15);
+assert.match(await say("b!blacklist add applications <#123456789012345692>"), /nobody can apply from there/);
+assert.match(await say("b!blacklist list"), /Applications\*\*\n<#123456789012345692>/);
+assert.match(await say("b!blacklist add nothing <#123456789012345692>"), /b!blacklist add/);
+await bl("add", { area: "applications", role: "low" });
+assert.match(text(await click("ap:menu:jobs", { values: ["staff"] }, { user: "newbie", roles: ["low"], permissions: "0" })), /not allowed to apply/);
+await bl("remove", { area: "applications", role: "low" });
+assert.match(text(await bl("add", { area: "giveaways", role: "g" })), /@everyone/);
+delete env.OWNER_ID;
+
 // web dashboard: sign in, only manageable servers, forms need the token
 env.DISCORD_CLIENT_SECRET = "s";
 env.DASHBOARD_URL = "https://bluzor.dev/bot/dashboard";
@@ -769,6 +795,16 @@ assert.ok(!("banner" in profile));
 d1.prepare("INSERT INTO gw_templates VALUES ('g', 'weekly', ?)").run(JSON.stringify({ prize: "Weekly prize", winners: 1, duration: 3600, channel_id: null, required_role: null, bypass_role: null, winner_role: null, daily: 0, server_tag: false, dm_winner: true, dm_host: false }));
 assert.match(text(await gwRun("template", { name: "weekly" })), /Weekly prize/);
 assert.match(text(await gwRun("template", { name: "nope" })), /no template/);
+const G1 = "900000000000000001";
+for (const area of ["leveling", "giveaways", "applications"]) {
+  assert.equal(await saveTab(area, "action=block&block_role=800000000000000001&block_channel=555&block_member=Spammer"), 303);
+  assert.deepEqual((await bot.blockList(G1, area as any)).map((b: any) => b.target), ["555", "800000000000000001", "700000000000000009"]);
+  assert.match(await tab(area), /# general[\s\S]*@Member/);
+  assert.equal(await saveTab(area, "action=unblock&target=555"), 303);
+  assert.equal((await bot.blockList(G1, area as any)).length, 2);
+}
+assert.equal(await saveTab("leveling", "action=block&block_member=nobody"), 400);
+assert.equal(await saveTab("giveaways", "action=block"), 400);
 dashRoles.length = 0; // lost the role
 assert.equal(await saveTab("leveling", "leveling=on"), 403);
 assert.equal((await dash("/bot/dashboard/server/900000000000000002", { cookie: session })).status, 403);

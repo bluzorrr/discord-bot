@@ -11,6 +11,10 @@ const textChannel = (required: boolean) => ({ type: 7, name: "channel", descript
 
 const starChannel = { type: 7, name: "channel", description: "Channel or category", required: true, channel_types: [0, 2, 4, 5, 15] };
 
+const blockChannel = { type: 7, name: "channel", description: "Channel", channel_types: [0, 2, 5] };
+const area = (required: boolean) => ({ type: 3, name: "area", description: "Which part of the bot", required, choices: ["giveaways", "leveling", "applications"].map((c) => ({ name: c, value: c })) });
+const blockOpts = [area(true), { type: 6, name: "user", description: "Member" }, { type: 8, name: "role", description: "Role" }, blockChannel];
+
 export interface Opt { type: number; name: string; description: string; required?: boolean; options?: Opt[]; [key: string]: unknown }
 export interface Command { name: string; description: string; module: string; example: string; options: Opt[]; usage?: string[] }
 
@@ -99,14 +103,15 @@ export const catalog: Command[] = [
       ]),
       sub("delete", "Delete an active giveaway", [giveawayOpt]),
       sub("reroll", "Pick new winners for an ended giveaway", [giveawayOpt, { type: 4, name: "winners", description: "How many new winners (default 1)", min_value: 1, max_value: 20 }]),
-      sub("blacklist", "Ban or unban a user or role from giveaways", [
+      sub("blacklist", "Ban or unban a user, role or channel from giveaways", [
         { type: 6, name: "user", description: "User" }, { type: 8, name: "role", description: "Role" },
+        blockChannel,
       ]),
       sub("blacklists", "Show the giveaway blacklist"),
       { type: 2, name: "host", description: "Who can host giveaways", options: [sub("role", "Add or remove a host role", [roleOpt("role", "Role")])] },
     ]),
     // b! takes these in a different order from the slash command.
-    usage: ["gw create [#channel] <duration> <winners> <prize>", "gw template <name>", "gw delete <id>", "gw reroll <id> [winners]", "gw host role <role>", "gw blacklist <user or role>", "gw blacklists"],
+    usage: ["gw create [#channel] <duration> <winners> <prize>", "gw template <name>", "gw delete <id>", "gw reroll <id> [winners]", "gw host role <role>", "gw blacklist <user, role or channel>", "gw blacklists"],
   },
   cmd("Verification", "verify", "Link your Roblox account.", ""),
   cmd("Verification", "unverify", "Unlink your Roblox account.", ""),
@@ -180,6 +185,14 @@ export const catalog: Command[] = [
     { ...textChannel(false), channel_types: [0, 5] },
   ]),
   cmd("Messages", "variables", "Shows the variables you can use in messages.", ""),
+  {
+    ...cmd("General", "blacklist", "Shuts members, roles or channels out of giveaways, XP and applications.", "add leveling #spam", [
+      sub("add", "Blacklist a member, role or channel", blockOpts),
+      sub("remove", "Take one off a blacklist", blockOpts),
+      sub("list", "Show the blacklists", [area(false)]),
+    ]),
+    usage: ["blacklist add <giveaways|leveling|applications> <user, role or channel>", "blacklist remove <area> <user, role or channel>", "blacklist list [area]"],
+  },
   cmd("General", "rate", "Rate this bot and leave feedback.", ""),
   cmd("General", "imagelink", "Turns an image into a Discord link.", "", [{ type: 11, name: "file", description: "Image", required: true }]),
   cmd("General", "serverinfo", "Shows information about this server.", ""),

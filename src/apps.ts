@@ -228,6 +228,7 @@ async function cannot(env: Env, i: Interaction, name: string, app: Application |
   if (!app.open) return "That application is closed right now.";
   if (unfinished(app)) return "That application isn't set up yet.";
   const guild = i.guild_id!, user = i.member!.user.id;
+  if (await gateway(env).isBlocked(guild, "applications", { user, roles: i.member!.roles, channel: i.channel_id })) return "You're not allowed to apply here.";
   const pending = (await env.DB.prepare("SELECT name FROM submissions WHERE guild_id = ? AND user_id = ? AND status = 'pending'").bind(guild, user).all<{ name: string }>()).results;
   if (pending.some((p) => p.name === name)) return "You've already applied. Wait for staff to answer.";
   const limit = await maxPending(env, guild);

@@ -139,12 +139,12 @@ type Channel = panels.Channel;
 const PAGES: Record<string, string> = { leveling: "Leveling", moderation: "Moderation", welcome: "Welcome messages", boost: "Boost messages" };
 /** Pages that manage lists of things have their own code. */
 const PANELS: Record<string, (p: panels.Panel) => Promise<Response>> = {
-  giveaways: panels.giveaways, roles: panels.roles, autoresponder: panels.autoresponder, honeypot: panels.honeypot, look: panels.appearance,
+  giveaways: panels.giveaways, roles: panels.roles, autoresponder: panels.autoresponder, honeypot: panels.honeypot, look: panels.appearance, applications: panels.applications,
 };
 const GREETINGS: Record<string, string> = { welcome: "greet", boost: "boost" };
 /** Cards whose switch turns a group of commands on or off. */
 const COMMAND_CARDS: Record<string, string> = { moderation: "Moderation", roles: "Roles", giveaways: "Giveaways", honeypot: "Honeypot", autoresponder: "Autoresponder" };
-const DISCORD_ONLY = [["Verification", "/verifysetup"], ["Applications", "/application create"], ["Embeds", "/embed create"], ["Starboard", "/starboard setup"]];
+const DISCORD_ONLY = [["Verification", "/verifysetup"], ["Embeds", "/embed create"], ["Starboard", "/starboard setup"]];
 
 const greetingRow = (env: Env, guild: string, kind: string) =>
   env.DB.prepare("SELECT kind, channel_id, message FROM greetings WHERE guild_id = ? AND kind = ?").bind(guild, kind).first<Greet>();
@@ -165,13 +165,17 @@ async function server(env: Env, session: Session, guild: string, section: string
 
   const channels = (await api<Channel[]>(env, "GET", `/guilds/${guild}/channels`))
     .filter((c) => c.type === 0 || c.type === 5).sort((a, b) => a.position - b.position);
+  const panel: panels.Panel = {
+    env, guild, name: info.name, roles: info.roles, channels, csrf: session.csrf, home, url, form,
+    user: { id: session.user_id, username: session.username, roles: access.roles, permissions: access.permissions, owner },
+  };
   if (PANELS[section]) {
-    const panel: panels.Panel = {
-      env, guild, name: info.name, roles: info.roles, channels, csrf: session.csrf, home, url, form,
-      user: { id: session.user_id, username: session.username, roles: access.roles, permissions: access.permissions, owner },
-    };
     if (item) return section === "roles" ? panels.roleMenu(panel, item) : page("Not found", `<p><a href="${home}">Back</a></p>`, 404);
     return PANELS[section](panel);
+  }
+  if (section === "leveling") {
+    const handled = await panels.blacklistAction(panel, "leveling", `${home}/leveling`);
+    if (handled) return handled;
   }
   if (form) {
     await save(env, guild, section, form, channels);
@@ -195,7 +199,7 @@ async function server(env: Env, session: Session, guild: string, section: string
   return page(PAGES[section],
     `<p><a href="${home}">← ${escape(info.name)} modules</a></p>${url.searchParams.has("saved") ? `<p class="saved">Saved.</p>` : ""}
 <form method="post" action="${home}/${section}"><input type="hidden" name="csrf" value="${session.csrf}"><section class="panel">${fields}</section>
-<p class="save"><button>Save changes</button></p></form>`, 200, info.name);
+<p class="save"><button>Save changes</button></p></form>${section === "leveling" ? await panels.blacklistSection(panel, "leveling", `${home}/leveling`) : ""}`, 200, info.name);
 }
 
 /** The first thing shown for a server: every module, with its switch. */
@@ -219,6 +223,7 @@ ${card("roles", "Role management", "Auto-role on join, reaction role embeds and 
 ${card("giveaways", "Giveaways", "Templates and host roles.", !off.has("Giveaways"), true)}
 ${card("autoresponder", "Autoresponder", "Automatic replies to words and phrases.", !off.has("Autoresponder"), true)}
 ${card("honeypot", "Honeypot", "Trap channels that catch spam bots.", !off.has("Honeypot"), true)}
+${card("applications", "Applications", "Applications and who is blacklisted from them.", null, true)}
 ${card("look", "Appearance", "Nickname, avatar, banner and colour.", null, true)}
 </div>
 <h2>Set up in Discord</h2><div class="grid">${DISCORD_ONLY.map(([title, command]) => `<section class="panel module"><div><h2>${title}</h2></div><p><code>${command}</code></p></section>`).join("")}</div>`, 200, "Modules");

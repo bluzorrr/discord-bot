@@ -10,6 +10,8 @@ import { levelingCommand } from "./leveling.ts";
 import { access } from "./access.ts";
 import { giveawayCommand } from "./giveaway.ts";
 import { gifCommand } from "./gif.ts";
+import { blacklistCommand } from "./blacklist.ts";
+import { AREAS } from "./blocks.ts";
 import { messageCommand, tint, MESSAGE_COMMANDS } from "./messages.ts";
 import { infoCommand, INFO_COMMANDS } from "./info.ts";
 
@@ -45,6 +47,20 @@ export function parseArgs(wanted: Opt[], words: string[]): Option[] | null {
   return options;
 }
 
+/** A mention of a member, role or channel. */
+function parseTarget(word: string | undefined): Option | null {
+  const found = word?.match(/^<(@&|@!?|#)(\d{17,20})>$/);
+  return found ? { name: found[1] === "@&" ? "role" : found[1] === "#" ? "channel" : "user", value: found[2] } : null;
+}
+
+export function parseBlacklist(words: string[]): Option[] | null {
+  const [sub, area, ...rest] = words.map((w) => w.toLowerCase());
+  const known = (AREAS as readonly string[]).includes(area);
+  if (sub === "list") return area && !known ? null : [{ name: "list", options: area ? [{ name: "area", value: area }] : [] }];
+  const target = parseTarget(rest[0]);
+  return (sub === "add" || sub === "remove") && known && target ? [{ name: sub, options: [{ name: "area", value: area }, target] }] : null;
+}
+
 /** b!gw is typed differently from the slash command: the prize comes last, so it can contain spaces. */
 export function parseGiveaway(words: string[]): Option[] | null {
   const sub = words[0]?.toLowerCase();
@@ -69,8 +85,8 @@ export function parseGiveaway(words: string[]): Option[] | null {
   }
   if (sub === "blacklists") return [{ name: "blacklists", options: [] }];
   if (sub === "blacklist") {
-    const found = rest[0]?.match(/^<@(&|!?)(\d{17,20})>$/);
-    return found ? [{ name: "blacklist", options: [{ name: found[1] === "&" ? "role" : "user", value: found[2] }] }] : null;
+    const target = parseTarget(rest[0]);
+    return target ? [{ name: "blacklist", options: [target] }] : null;
   }
   const role = sub === "host" && rest[0]?.toLowerCase() === "role" ? rest[1]?.match(/^(?:<@&(\d{17,20})>|(\d{17,20}))$/)?.slice(1).find(Boolean) : undefined;
   return role ? [{ name: "host", options: [{ name: "role", options: [{ name: "role", value: role }] }] }] : null;
@@ -104,6 +120,8 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   let options: Option[] | null;
   if (name === "gw") {
     options = parseGiveaway(words);
+  } else if (name === "blacklist") {
+    options = parseBlacklist(words);
   } else if (name === "send") {
     // Keep the text as typed, line breaks included.
     let text = message.content.slice(2).trim().slice(name.length).trim();
@@ -149,6 +167,7 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   try {
     const response = name === "gw" ? await giveawayCommand(env, ctx, i)
       : name === "gif" ? await gifCommand(env, ctx, i)
+      : name === "blacklist" ? await blacklistCommand(env, i)
       : name === "snipe" ? await snipeCommand(env, ctx, i)
       : name === "jail" ? await jailCommand(env, ctx, i)
       : INFO_COMMANDS.includes(name) ? await infoCommand(env, ctx, i)
