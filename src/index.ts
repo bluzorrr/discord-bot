@@ -14,6 +14,7 @@ import { infoCommand, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
 import { rateForm, rateSubmit } from "./rate.ts";
 import { helpPage } from "./helppage.ts";
+import { basicsReply } from "./basics.ts";
 import { dashboard } from "./dashboard.ts";
 import { isOff, OFF_MESSAGE } from "./modules.ts";
 import { autoresponderCommand, autoresponderAutocomplete } from "./autoresponder.ts";
@@ -100,6 +101,7 @@ export default {
       if (i.data!.custom_id === "verify:start") return signIn(env, i, url.origin);
       if (i.data!.custom_id?.startsWith("gw:")) return giveawayComponent(env, ctx, i);
       if (i.data!.custom_id === "rate:save") return rateSubmit(env, ctx, i);
+      if (i.data!.custom_id === "cmds:show") return basicsReply();
       if (i.data!.custom_id?.startsWith("hist:")) return historyButton(env, ctx, i);
       if (i.data!.custom_id?.startsWith("warns:")) return warningsButton(env, ctx, i);
       if (i.data!.custom_id?.startsWith("xp:")) return xpButton(env, i);
@@ -117,6 +119,7 @@ export default {
     if (name === "snipe") return snipeCommand(env, ctx, i);
     if (name === "jail") return jailCommand(env, ctx, i);
     if (name === "rate") return rateForm();
+    if (name === "commands") return basicsReply();
     if (name === "gif") return gifCommand(env, ctx, i);
     if (name === "blacklist") return blacklistCommand(env, i);
     if (MESSAGE_COMMANDS.includes(name)) return messageCommand(env, ctx, i);

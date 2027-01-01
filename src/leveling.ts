@@ -20,8 +20,9 @@ export async function levelingCommand(env: Env, ctx: ExecutionContext, i: Intera
 
   if (name === "xp") return xpCommand(env, ctx, i);
 
-  if (!has(env, i, PERM.MANAGE_GUILD)) return reply("You need the Manage Server permission.");
   const sub = i.data!.options![0];
+  const listingRoles = name === "levelrole" && sub.name === "list"; // members may see what there is to earn
+  if (!listingRoles && !has(env, i, PERM.MANAGE_GUILD)) return reply("You need the Manage Server permission.");
   const o = optionMap(sub.options);
   if (name === "levels" && sub.name === "boost") {
     const action = sub.options![0];

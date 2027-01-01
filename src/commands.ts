@@ -201,6 +201,7 @@ export const catalog: Command[] = [
     usage: ["blacklist add <giveaways|leveling|applications> <user, role or channel>", "blacklist remove <area> <user, role or channel>", "blacklist list [area]"],
   },
   cmd("General", "rate", "Rate this bot and leave feedback.", ""),
+  { ...cmd("General", "commands", "Shows the commands everyone can use.", ""), usage: ["commands", "cmds"] },
   cmd("General", "imagelink", "Turns an image into a Discord link.", "", [{ type: 11, name: "file", description: "Image", required: true }]),
   cmd("General", "serverinfo", "Shows information about this server.", ""),
   cmd("General", "membercount", "Shows how many members the server has.", ""),

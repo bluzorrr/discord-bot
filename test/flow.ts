@@ -655,14 +655,31 @@ env.FAST_MS = "0";
 delete env.OWNER_ID;
 
 // rating: anyone can, shown out of 5, feedback goes to the owner
+// the basic command list: private for slash, behind an owner-only button for b!
+const nobody = { user: "123456789012345701", roles: [], permissions: "0" };
+const basics = await cmdRun("commands", [], nobody);
+assert.equal(basics.data.flags, 64);
+assert.equal(basics.data.embeds[0].color, 0x0384fc);
+assert.match(basics.data.embeds[0].description, /\/membercount[\s\S]*everyone\.[\s\S]*bluzor\.dev\/bot\/commands/);
+for (const word of ["cmds", "commands"]) {
+  const before = sentOut.length;
+  await runPrefix(env, { id: "typed1", guild_id: "g", channel_id: "p", content: `b!${word}`, author: { id: "me" }, member: { roles: ["mod"] }, mentions: [] });
+  assert.match(JSON.stringify(sentOut.slice(before).at(-1)!.payload), /cmds:show/);
+}
+const pressCmds = (user: string) => interact(3, { custom_id: "cmds:show", component_type: 2 }, { ...nobody, user, message: { referenced_message: { author: { id: "123456789012345701" } } } });
+assert.match((await pressCmds("123456789012345701")).data.embeds[0].title, /Basic Commands/);
+assert.match(JSON.stringify(await pressCmds("123456789012345702")), /Only the person/);
+assert.match(text(await cmdRun("levelrole", [{ name: "list", options: [] }], nobody)), /Level|level roles/);
+
 delete env.FAST_MS;
 env.OWNER_ID = "boss";
 const anyone = { user: "123456789012345700", roles: [], permissions: "0" };
 const ratingForm = await cmdRun("rate", [], anyone);
 assert.equal(ratingForm.type, 9);
-assert.equal(ratingForm.data.components[0].component.options.length, 10);
+assert.equal(ratingForm.data.components[0].component.options.length, 5);
 const rate = (score: string, who = anyone) => interact(5, { custom_id: "rate:save", components: [{ type: 18, component: { custom_id: "score", value: score } }, { type: 18, component: { custom_id: "feedback", value: "love it" } }] }, who);
-assert.match(text(await rate("10")), /5\.0\/5\.0/);
+assert.match(text(await rate("6")), /from 1 to 5/);
+assert.match(text(await rate("5")), /5\.0\/5\.0/);
 assert.match(text(await rate("1")), /change it <t:/);
 assert.match(read(sentOut.findLast((m) => m.path === "/channels/dm/messages")!.payload), /love it/);
 assert.deepEqual(sent.findLast((m: any) => m.op === 3)?.d.activities, [{ type: 4, name: "Custom Status", state: "⭐| 5.0" }]);

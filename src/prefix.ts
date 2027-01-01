@@ -4,6 +4,7 @@ import { jailCommand } from "./jail.ts";
 import { type Env, type Interaction, type Option, type PrefixMessage, type Result, api, send, no, sometimes, replyTo } from "./discord.ts";
 import { catalog, type Opt } from "./commands.ts";
 import { helpMenu, commandList } from "./help.ts";
+import { basicsButton } from "./basics.ts";
 import { isOff, OFF_MESSAGE } from "./modules.ts";
 import { moderationCommand, isModCommand } from "./moderation.ts";
 import { levelingCommand } from "./leveling.ts";
@@ -94,7 +95,8 @@ export function parseGiveaway(words: string[]): Option[] | null {
 
 export async function runPrefix(env: Env, message: PrefixMessage): Promise<void> {
   const words = message.content.slice(2).trim().split(/\s+/);
-  const name = words.shift()!.toLowerCase();
+  const typed = words.shift()!.toLowerCase();
+  const name = typed === "cmds" ? "commands" : typed;
   const command = catalog.find((c) => c.name === name);
   if (!command) return; // not one of ours
   // Members without moderation permissions are ignored where they can't use application commands.
@@ -108,6 +110,8 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
   if (command.module === "Verification" || name === "imagelink") {
     return answer(no(name === "imagelink" ? "Use `/imagelink` and attach your image." : `Use \`/${name}\` for this, so that only you see the answer.`));
   }
+
+  if (name === "commands") return void (await api(env, "POST", channel, basicsButton(message.id)));
 
   if (name === "help") {
     const found = catalog.find((c) => c.name === words[0]?.toLowerCase().replace(/^b!|^\//, ""));
