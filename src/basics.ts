@@ -2,7 +2,7 @@
 import { COMMANDS_URL } from "./theme.ts";
 
 const TEXT = [
-  "`/rank` - shows your rank card in the server's level. leaderboard if leveling module is enabled in the server.",
+  "`/rank` - shows your rank card in the server's level leaderboard if leveling module is enabled in the server.",
   "`/leaderboard` - shows the server's level leaderboard if the leveling module is enabled in the server.",
   "`/gif` - sends a random gif from Klipy.",
   "`/levelrole list` - shows all roles you can get from levels",
