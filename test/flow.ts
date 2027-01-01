@@ -893,7 +893,7 @@ assert.match(text(await interact(2, { name: "gw", options: [{ name: "host", opti
 assert.match(await say("b!gw create 1h 2 Two words"), /Two words/);
 assert.match(await say("b!gw"), /b!gw create/);
 assert.match(await say("b!gw blacklists"), /Nothing is blacklisted/);
-assert.match(text(await interact(2, { name: "gif" }, { permissions: "0" })), /Only moderators/);
+assert.doesNotMatch(text(await interact(2, { name: "gif" }, { permissions: "0" })), /Only moderators/);
 await interact(2, { name: "gif" });
 await new Promise((r) => setTimeout(r, 800));
 assert.match(JSON.stringify(sentOut.at(-1).payload), /cataas/);
@@ -949,6 +949,42 @@ await new Promise((r) => setImmediate(r));
 await bot.alarm();
 await gw({ op: 10, d: { heartbeat_interval: 1_000_000 } });
 assert.equal(sent.at(-1).op, 6); // resumes instead of starting over
+// reminders
+const { parseWait, runReminders } = await import("../src/remind.ts");
+assert.deepEqual(["10m", "in 2 hours and 30 minutes", "1 week", "30s", "soon", "2y"].map(parseWait), [600, 9000, 604800, null, null, null]);
+const remindBox = await interact(2, { name: "remind" });
+assert.equal(remindBox.data.custom_id, "remind:save");
+const fill = (values: Record<string, string>) => Object.entries(values).map(([custom_id, value]) => ({ component: { custom_id, value } }));
+assert.match(text(await interact(5, { custom_id: "remind:save", components: fill({ when: "soon", name: "x" }) })), /Write the time/);
+const set = await interact(5, { custom_id: "remind:save", components: fill({ when: "1m", name: "tea `now`" }) });
+assert.equal(set.data.flags, 64);
+assert.match(text(set), /tea 'now'/);
+storage.sql.exec("UPDATE reminders SET due = due - 120");
+let from = sentOut.length;
+assert.equal(await runReminders(env, storage.sql), null);
+const dmed = sentOut.slice(from).find((m) => m.path === "/channels/dm/messages")!.payload;
+assert.equal(dmed.content, "<@me>");
+assert.match(dmed.embeds[0].description, /Your reminder `tea 'now'` is activated\. You set me to remind it for you at <t:\d+:f>/);
+
+// afk
+const { watchAfk, runNotices } = await import("../src/afk.ts");
+assert.match(text(await interact(2, { name: "afk", options: [{ name: "reason", value: "sleeping" }] }, { user: "sleepy" })), /You're now AFK for: `sleeping`/);
+const heard = new Map<string, number>();
+const said = (id: string, extra: any = {}) => watchAfk(storage.sql, { id: "m1", guild_id: "g", channel_id: "c", content: "hey", author: { id, username: id, avatar: null }, ...extra }, heard);
+assert.equal(said("sleepy", { content: "b!afk" }), false);
+assert.equal(said("friend", { mentions: [{ id: "sleepy", username: "sleepy" }] }), true);
+assert.equal(said("friend", { referenced_message: { author: { id: "sleepy", username: "sleepy" } } }), false); // just announced here
+from = sentOut.length;
+await runNotices(env, storage.sql);
+assert.match(JSON.stringify(sentOut.slice(from)), /`sleepy` has been AFK for `less than a minute`[\s\S]*afk:note:sleepy/);
+const leave = () => interact(5, { custom_id: "afk:save:sleepy", components: fill({ text: "call me" }) }, { user: "friend" });
+assert.equal((await interact(3, { custom_id: "afk:note:sleepy" }, { user: "friend" })).data.custom_id, "afk:save:sleepy");
+assert.match(text(await leave()), /Saved/);
+assert.equal(said("sleepy"), true);
+from = sentOut.length;
+await runNotices(env, storage.sql);
+assert.match(JSON.stringify(sentOut.slice(from)), /Welcome back `sleepy`\. You've received `1` message while[\s\S]*friend|Welcome back `sleepy`[\s\S]*call me/);
+assert.match(text(await leave()), /back now/);
 writeFileSync("/tmp/rank.png", await bot.drawRank({ name: "bluzor.", avatar: "https://cdn.discordapp.com/a.png", level: 3, into: 173, need: 375, place: 7 }));
 console.log("All checks passed");
 process.exit(0);

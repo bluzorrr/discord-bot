@@ -9,6 +9,8 @@ const TEXT = [
   "`/verify` - sends a message with a button that you can verify your roblox account with.",
   "`/unverify` - unlinks your roblox account.",
   "`/rate` - opens a menu which you can use to rate the bot from 1 to 5.",
+  "`/remind` - sets a reminder that DMs you when it's time.",
+  "`/afk` - tells people you're away and takes messages for you.",
   "`/serverinfo` - shows the server's channels, owner, and more.",
   "`/membercount` - displays the server's member count.",
   "-# These commands can be used by everyone.",

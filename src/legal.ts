@@ -1,7 +1,7 @@
 /** The terms and privacy policy. Keep them true: when the bot starts keeping something new, say so here. */
 import { page, TOS_URL, POLICY_URL, COMMANDS_URL } from "./theme.ts";
 
-const UPDATED = "30 December 2026";
+const UPDATED = "2 January 2027";
 const CONTACT = "send a direct message to <b>bluzor.</b> on Discord";
 
 const list = (...items: string[]) => `<ul>${items.map((i) => `<li>${i}</li>`).join("")}</ul>`;
@@ -16,6 +16,8 @@ ${section("What is stored", `<p>Data is stored with Discord IDs for the member, 
   "<b>Giveaways:</b> entries, winners, and a count of each member's messages today (a number, not the messages).",
   "<b>Applications:</b> your answers, the decision and who made it.",
   "<b>Roblox verification:</b> your Roblox user ID and username. Your display name is used for your nickname. The bot never sees your Roblox password, and the sign-in token is not stored.",
+  "<b>Reminders:</b> the name you give it, when it is due and the channel you set it in, until it is sent.",
+  "<b>AFK:</b> your reason and when you left, plus messages people leave for you (with their ID, username and server), until you send a message again.",
   "<b>Ratings:</b> the score and feedback you send with <b>/rate</b>. These also go to the bot's owner.",
   "<b>Dashboard:</b> if you sign in with Discord, your ID, username and the names, icons and IDs of the servers you can manage.",
 )}`)}

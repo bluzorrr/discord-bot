@@ -13,6 +13,8 @@ import { star, sameEmoji, type Board } from "./starboard.ts";
 import { rejail } from "./jail.ts";
 import { giveJoinRoles } from "./autorole.ts";
 import { ratingStatus } from "./rate.ts";
+import * as afk from "./afk.ts";
+import * as rm from "./remind.ts";
 import { levelUpCard, leaderboardCard, rankCard, type Entry, type Rank } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
@@ -43,6 +45,7 @@ export class Gateway extends DurableObject<Env> {
   private boards = new Map<string, Board>();
   private answered = new Map<string, number>(); // so one trigger can't be spammed in a channel
   private sprung = new Map<string, number>(); // who was just caught, so a burst of spam counts once
+  private announced = new Map<string, number>(); // AFK notices just sent, so pings don't repeat them
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -52,6 +55,8 @@ export class Gateway extends DurableObject<Env> {
     bl.createBlockTables(this.ctx.storage.sql);
     sn.createSnipeTables(this.ctx.storage.sql);
     lg.createLogTables(this.ctx.storage.sql);
+    afk.createAfkTables(this.ctx.storage.sql);
+    rm.createReminderTables(this.ctx.storage.sql);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS replies (id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT, at INTEGER)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS starring (message_id TEXT PRIMARY KEY, job TEXT)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS hiding (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, role_id TEXT, channel_id TEXT)");
@@ -88,6 +93,9 @@ export class Gateway extends DurableObject<Env> {
     await this.runReplies();
     await this.runStars();
     await this.runHiding();
+    if (await afk.runNotices(this.env, this.ctx.storage.sql)) await this.wakeBy(Date.now() + 2000);
+    const reminder = await rm.runReminders(this.env, this.ctx.storage.sql);
+    if (reminder !== null) await this.wakeBy(reminder);
     sn.forgetOld(this.ctx.storage.sql);
     lg.forgetOldLogs(this.ctx.storage.sql);
     if (await lg.flushLogs(this.env, this.ctx.storage.sql)) await this.wakeBy(Date.now() + 2000);
@@ -112,6 +120,16 @@ export class Gateway extends DurableObject<Env> {
     for (const r of results) this.responders.set(r.guild_id, [...(this.responders.get(r.guild_id) ?? []), r]);
     const boards = await this.env.DB.prepare("SELECT * FROM starboards").all<Board>();
     this.boards = new Map(boards.results.map((b) => [b.guild_id, b]));
+  }
+
+  // Used by /afk and /remind.
+  goAway(user: string, reason: string) { afk.setAway(this.ctx.storage.sql, user, reason); }
+  away(user: string) { return afk.isAway(this.ctx.storage.sql, user); }
+  leaveNote(user: string, n: afk.Note) { return afk.leaveNote(this.ctx.storage.sql, user, n); }
+  async remind(user: string, channel: string, name: string, due: number): Promise<boolean> {
+    const added = rm.addReminder(this.ctx.storage.sql, user, channel, name, due);
+    if (added) await this.wakeBy(due * 1000);
+    return added;
   }
 
   snipe(channel: string, kind: sn.SnipeKind) { return sn.lastSnipe(this.ctx.storage.sql, channel, kind); }
@@ -409,6 +427,7 @@ export class Gateway extends DurableObject<Env> {
         const who = { user: d.author.id, roles: d.member?.roles ?? [], channel: d.channel_id };
         if (!bl.blocked(this.ctx.storage.sql, d.guild_id, "giveaways", who)) gw.countMessage(this.ctx.storage.sql, d.guild_id, d.author.id); // for giveaway requirements
         let work = !bl.blocked(this.ctx.storage.sql, d.guild_id, "leveling", who) && xp.addMessage(this.ctx.storage.sql, d.guild_id, d.author.id, d.channel_id, Date.now(), Math.random(), who.roles);
+        if (afk.watchAfk(this.ctx.storage.sql, d, this.announced)) work = true;
         if (/^b!\S/i.test(d.content ?? "")) {
           const message: PrefixMessage = {
             id: d.id, guild_id: d.guild_id, channel_id: d.channel_id, content: d.content,

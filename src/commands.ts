@@ -205,7 +205,9 @@ export const catalog: Command[] = [
   cmd("General", "imagelink", "Turns an image into a Discord link.", "", [{ type: 11, name: "file", description: "Image", required: true }]),
   cmd("General", "serverinfo", "Shows information about this server.", ""),
   cmd("General", "membercount", "Shows how many members the server has.", ""),
-  cmd("General", "gif", "Sends a random funny GIF (moderators).", ""),
+  cmd("General", "gif", "Sends a random funny GIF.", ""),
+  cmd("General", "afk", "Says you're away and takes messages for you.", "sleeping", [{ type: 3, name: "reason", description: "Why you're away", max_length: 200 }]),
+  cmd("General", "remind", "Sends you a DM reminder later.", ""),
   cmd("General", "help", "Lists the commands, or explains one.", "warnings", [{ type: 3, name: "command", description: "Command name" }]),
 ];
 

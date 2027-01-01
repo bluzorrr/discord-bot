@@ -1,7 +1,5 @@
-/** /gif: a random funny GIF, for moderators. */
-import { type Env, type Interaction, type Result, defer, reply, isOwner, no, PERM } from "./discord.ts";
-
-const MODERATOR = PERM.KICK | PERM.BAN | PERM.MANAGE_GUILD | PERM.MANAGE_MESSAGES | PERM.MODERATE | (1n << 3n);
+/** /gif: a random funny GIF. */
+import { type Env, type Interaction, type Result, defer, no } from "./discord.ts";
 
 async function randomGif(env: Env): Promise<Result> {
   const key = env.KLIPY_API_KEY?.trim();
@@ -18,6 +16,5 @@ async function randomGif(env: Env): Promise<Result> {
 }
 
 export function gifCommand(env: Env, ctx: ExecutionContext, i: Interaction): Response | Promise<Response> {
-  if (!isOwner(env, i) && (BigInt(i.member!.permissions) & MODERATOR) === 0n) return reply("Only moderators can use this.");
   return defer(env, ctx, i, () => randomGif(env).catch((err) => (console.error(err), no("I couldn't get a GIF. Try again."))));
 }

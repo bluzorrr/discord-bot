@@ -48,7 +48,7 @@ export interface Interaction {
   channel_id?: string;
   /** Set for b! commands, which are answered with ordinary channel messages. */
   prefix?: { messageId: string };
-  member?: { user: { id: string; primary_guild?: { identity_guild_id: string | null; identity_enabled: boolean | null } | null }; roles: string[]; permissions: string; joined_at?: string };
+  member?: { user: { id: string; username?: string; primary_guild?: { identity_guild_id: string | null; identity_enabled: boolean | null } | null }; roles: string[]; permissions: string; joined_at?: string };
   /** The message whose button or menu was used. */
   message?: { id: string; flags?: number; interaction_metadata?: { user: { id: string } }; referenced_message?: { author: { id: string } } | null };
   data?: {
@@ -96,7 +96,7 @@ export const replyTo = (i: Interaction) =>
     : {};
 
 /** Buttons and menus of staff panels, which belong to whoever ran the command. Other buttons are for everyone. */
-const PERSONAL = /^(em|rm|ae|hist|warns|cmds):/;
+const PERSONAL = /^(em|rm|ae|hist|warns|cmds|remind):/;
 export function someoneElses(env: Env, i: Interaction): boolean {
   if (!PERSONAL.test(i.data!.custom_id ?? "")) return false;
   const by = i.message?.interaction_metadata?.user.id ?? i.message?.referenced_message?.author.id;
