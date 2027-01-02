@@ -209,6 +209,7 @@ export const catalog: Command[] = [
   cmd("General", "afk", "Says you're away and takes messages for you.", "sleeping", [{ type: 3, name: "reason", description: "Why you're away", max_length: 200 }]),
   cmd("General", "unafk", "Ends your AFK.", ""),
   cmd("General", "remind", "Sends you a DM reminder later.", ""),
+  cmd("General", "reminders", "Lists your reminders and removes them.", ""),
   cmd("General", "help", "Lists the commands, or explains one.", "warnings", [{ type: 3, name: "command", description: "Command name" }]),
 ];
 

@@ -137,6 +137,9 @@ export class Gateway extends DurableObject<Env> {
     return added;
   }
 
+  reminders(user: string) { return rm.listReminders(this.ctx.storage.sql, user); }
+  unremind(user: string, id: number) { rm.removeReminder(this.ctx.storage.sql, user, id); }
+
   snipe(channel: string, kind: sn.SnipeKind) { return sn.lastSnipe(this.ctx.storage.sql, channel, kind); }
 
   async hideChannels(guild: string, role: string, channels: string[]): Promise<void> {

@@ -16,7 +16,7 @@ import { rateForm, rateSubmit } from "./rate.ts";
 import { helpPage } from "./helppage.ts";
 import { basicsReply } from "./basics.ts";
 import { afkCommand, unafkCommand, noteForm, noteSubmit } from "./afk.ts";
-import { remindForm, remindSubmit } from "./remind.ts";
+import { remindForm, remindSubmit, remindersCommand, remindersButton } from "./remind.ts";
 import { dashboard } from "./dashboard.ts";
 import { isOff, OFF_MESSAGE } from "./modules.ts";
 import { autoresponderCommand, autoresponderAutocomplete } from "./autoresponder.ts";
@@ -106,6 +106,7 @@ export default {
       if (i.data!.custom_id === "cmds:show") return basicsReply();
       if (i.data!.custom_id === "remind:open") return remindForm();
       if (i.data!.custom_id === "remind:save") return remindSubmit(env, i);
+      if (i.data!.custom_id?.startsWith("rem:")) return remindersButton(env, i);
       if (i.data!.custom_id?.startsWith("afk:note:")) return noteForm(env, i);
       if (i.data!.custom_id?.startsWith("afk:save:")) return noteSubmit(env, i);
       if (i.data!.custom_id?.startsWith("hist:")) return historyButton(env, ctx, i);
@@ -127,6 +128,7 @@ export default {
     if (name === "rate") return rateForm();
     if (name === "commands") return basicsReply();
     if (name === "remind") return remindForm();
+    if (name === "reminders") return remindersCommand(env, i);
     if (name === "afk") return afkCommand(env, i);
     if (name === "unafk") return unafkCommand(env, i);
     if (name === "gif") return gifCommand(env, ctx, i);

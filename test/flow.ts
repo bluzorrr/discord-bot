@@ -966,6 +966,21 @@ const dmed = sentOut.slice(from).find((m) => m.path === "/channels/dm/messages")
 assert.equal(dmed.content, "<@me>");
 assert.match(dmed.embeds[0].description, /Your reminder `tea 'now'` is activated\. You set me to remind it for you at <t:\d+:f>/);
 
+// /reminders
+const reminderList = await interact(2, { name: "reminders" });
+assert.match(JSON.stringify(reminderList.data), /Active \(0\)[\s\S]*Ended in the last 24 hours[\s\S]*tea 'now'/);
+assert.equal(reminderList.data.flags, 32768 | 64);
+for (let n = 0; n < 9; n++) await interact(5, { custom_id: "remind:save", components: fill({ when: `${n + 1}h`, name: `job${n}` }) });
+const first = await interact(2, { name: "reminders" });
+assert.match(JSON.stringify(first.data), /Active \(9\)[\s\S]*job0[\s\S]*rem:page:1/);
+assert.doesNotMatch(JSON.stringify(first.data), /job8/);
+const button = JSON.stringify(first.data).match(/rem:del:\d+:0/)![0];
+assert.match(JSON.stringify(await interact(3, { custom_id: button }, { user: "other" })), /Active \(0\)/);
+const removed = await interact(3, { custom_id: button });
+assert.equal(removed.type, 7);
+assert.match(JSON.stringify(removed.data), /Active \(8\)/);
+assert.doesNotMatch(JSON.stringify(removed.data), /job0/);
+
 // afk
 const { watchAfk, runNotices } = await import("../src/afk.ts");
 assert.match(text(await interact(2, { name: "afk", options: [{ name: "reason", value: "sleeping" }] }, { user: "sleepy" })), /You're now AFK for: `sleeping`/);
