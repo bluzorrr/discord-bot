@@ -123,7 +123,12 @@ export class Gateway extends DurableObject<Env> {
   }
 
   // Used by /afk and /remind.
-  goAway(user: string, reason: string) { afk.setAway(this.ctx.storage.sql, user, reason); }
+  goAway(user: string, reason: string) { return afk.setAway(this.ctx.storage.sql, user, reason); }
+  async comeBack(user: string, name: string) {
+    const was = afk.comeBack(this.ctx.storage.sql, user, name);
+    if (was) await this.wakeBy(Date.now());
+    return was;
+  }
   away(user: string) { return afk.isAway(this.ctx.storage.sql, user); }
   leaveNote(user: string, n: afk.Note) { return afk.leaveNote(this.ctx.storage.sql, user, n); }
   async remind(user: string, channel: string, name: string, due: number): Promise<boolean> {

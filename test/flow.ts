@@ -969,6 +969,7 @@ assert.match(dmed.embeds[0].description, /Your reminder `tea 'now'` is activated
 // afk
 const { watchAfk, runNotices } = await import("../src/afk.ts");
 assert.match(text(await interact(2, { name: "afk", options: [{ name: "reason", value: "sleeping" }] }, { user: "sleepy" })), /You're now AFK for: `sleeping`/);
+assert.match(text(await interact(2, { name: "afk" }, { user: "sleepy" })), /already AFK/);
 const heard = new Map<string, number>();
 const said = (id: string, extra: any = {}) => watchAfk(storage.sql, { id: "m1", guild_id: "g", channel_id: "c", content: "hey", author: { id, username: id, avatar: null }, ...extra }, heard);
 assert.equal(said("sleepy", { content: "b!afk" }), false);
@@ -985,6 +986,13 @@ from = sentOut.length;
 await runNotices(env, storage.sql);
 assert.match(JSON.stringify(sentOut.slice(from)), /Welcome back `sleepy`\. You've received `1` message while[\s\S]*friend|Welcome back `sleepy`[\s\S]*call me/);
 assert.match(text(await leave()), /back now/);
+assert.match(JSON.stringify(sentOut.slice(from)), /<@sleepy> You are no longer AFK\. Welcome back!/);
+assert.match(text(await interact(2, { name: "unafk" }, { user: "sleepy" })), /not AFK/);
+await interact(2, { name: "afk" }, { user: "sleepy" });
+assert.equal(said("sleepy", { content: "b!unafk" }), false);
+const woke = await interact(2, { name: "unafk" }, { user: "sleepy" });
+assert.equal(woke.data.content, "<@sleepy> You are no longer AFK. Welcome back!");
+assert.equal(woke.data.embeds, undefined);
 writeFileSync("/tmp/rank.png", await bot.drawRank({ name: "bluzor.", avatar: "https://cdn.discordapp.com/a.png", level: 3, into: 173, need: 375, place: 7 }));
 console.log("All checks passed");
 process.exit(0);

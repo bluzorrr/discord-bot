@@ -10,7 +10,7 @@ const QUIET = 60_000; // one notice per away member, per channel
 export interface Note { from_id: string; from_name: string; guild_id: string; text: string }
 export type Notice =
   | { kind: "away"; channel_id: string; message_id: string; user_id: string; name: string; since: number }
-  | { kind: "back"; user_id: string; name: string; notes: Note[] };
+  | { kind: "back"; user_id: string; name: string; notes: Note[]; channel_id?: string };
 
 export function createAfkTables(sql: SqlStorage): void {
   sql.exec("CREATE TABLE IF NOT EXISTS afk (user_id TEXT PRIMARY KEY, reason TEXT NOT NULL, since INTEGER NOT NULL)");
@@ -18,10 +18,24 @@ export function createAfkTables(sql: SqlStorage): void {
   sql.exec("CREATE TABLE IF NOT EXISTS notices (id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT)");
 }
 
-/** Going away again keeps the first time and the messages already left. */
-export function setAway(sql: SqlStorage, user: string, reason: string): void {
-  sql.exec("INSERT INTO afk (user_id, reason, since) VALUES (?, ?, ?) ON CONFLICT (user_id) DO UPDATE SET reason = excluded.reason", user, reason, Math.floor(Date.now() / 1000));
+/** False when they are away already. */
+export function setAway(sql: SqlStorage, user: string, reason: string): boolean {
+  if (isAway(sql, user)) return false;
+  sql.exec("INSERT INTO afk (user_id, reason, since) VALUES (?, ?, ?)", user, reason, Math.floor(Date.now() / 1000));
+  return true;
 }
+
+/** Ends an absence and queues the DM of messages left, plus the welcome in `channel` if given. False if they weren't away. */
+export function comeBack(sql: SqlStorage, user: string, name: string, channel?: string): boolean {
+  if (!isAway(sql, user)) return false;
+  const notes = sql.exec("SELECT from_id, from_name, guild_id, text FROM afk_notes WHERE user_id = ? ORDER BY id", user).toArray() as unknown as Note[];
+  sql.exec("DELETE FROM afk WHERE user_id = ?", user);
+  sql.exec("DELETE FROM afk_notes WHERE user_id = ?", user);
+  if (channel || notes.length) queue(sql, { kind: "back", user_id: user, name, notes, channel_id: channel });
+  return true;
+}
+
+const welcome = (user: string) => ({ content: `<@${user}> You are no longer AFK. Welcome back!`, allowed_mentions: { users: [user] } });
 
 export const isAway = (sql: SqlStorage, user: string) => sql.exec("SELECT 1 FROM afk WHERE user_id = ?", user).toArray().length > 0;
 
@@ -39,17 +53,8 @@ interface Message { id: string; guild_id: string; channel_id: string; content?: 
 
 /** Runs on every member's message. Returns true if something was queued. `recent` remembers who was announced where. */
 export function watchAfk(sql: SqlStorage, d: Message, recent: Map<string, number>): boolean {
-  let queued = false;
-  const own = sql.exec("SELECT 1 FROM afk WHERE user_id = ?", d.author.id).toArray().length;
-  if (own && !/^b!afk(\s|$)/i.test(d.content ?? "")) {
-    const notes = sql.exec("SELECT from_id, from_name, guild_id, text FROM afk_notes WHERE user_id = ? ORDER BY id", d.author.id).toArray() as unknown as Note[];
-    sql.exec("DELETE FROM afk WHERE user_id = ?", d.author.id);
-    sql.exec("DELETE FROM afk_notes WHERE user_id = ?", d.author.id);
-    if (notes.length) {
-      queue(sql, { kind: "back", user_id: d.author.id, name: d.author.username, notes });
-      queued = true;
-    }
-  }
+  // b!afk and b!unafk answer for themselves.
+  let queued = !/^b!(un)?afk(\s|$)/i.test(d.content ?? "") && comeBack(sql, d.author.id, d.author.username, d.channel_id);
   // Pings, and replies with the ping switched off.
   const asked = new Map([...(d.mentions ?? []), ...(d.referenced_message ? [d.referenced_message.author] : [])].map((u) => [u.id, u]));
   asked.delete(d.author.id);
@@ -83,6 +88,9 @@ async function deliver(env: Env, job: Notice): Promise<void> {
     });
     return;
   }
+  // A channel I can't post in mustn't stop the DM.
+  if (job.channel_id) await api(env, "POST", `/channels/${job.channel_id}/messages`, welcome(job.user_id)).catch((err) => console.error(err));
+  if (!job.notes.length) return;
   const servers = new Map<string, string>();
   for (const id of new Set(job.notes.map((n) => n.guild_id))) {
     servers.set(id, await api<{ name: string }>(env, "GET", `/guilds/${id}`).then((g) => g.name, () => "a server"));
@@ -116,8 +124,16 @@ export async function runNotices(env: Env, sql: SqlStorage): Promise<boolean> {
 
 export async function afkCommand(env: Env, i: Interaction): Promise<Response> {
   const reason = String(optionMap(i.data!.options).reason ?? "").replace(/`/g, "'").replace(/\s+/g, " ").trim().slice(0, 200);
-  await gateway(env).goAway(i.member!.user.id, reason);
+  if (!(await gateway(env).goAway(i.member!.user.id, reason))) {
+    return Response.json({ type: 4, data: { embeds: embeds(no("You're already AFK. Send a message or use `/unafk` to come back.")), allowed_mentions: { parse: [] } } });
+  }
   return Response.json({ type: 4, data: { embeds: embeds(ok(reason ? `You're now AFK for: \`${reason}\`` : "You are now AFK")), allowed_mentions: { parse: [] } } });
+}
+
+export async function unafkCommand(env: Env, i: Interaction): Promise<Response> {
+  const { id, username } = i.member!.user;
+  if (!(await gateway(env).comeBack(id, username ?? "there"))) return Response.json({ type: 4, data: { embeds: embeds(no("You're not AFK.")), allowed_mentions: { parse: [] } } });
+  return Response.json({ type: 4, data: welcome(id) });
 }
 
 const quietly = (result: ReturnType<typeof no>) => Response.json({ type: 4, data: { flags: 64, embeds: embeds(result) } });

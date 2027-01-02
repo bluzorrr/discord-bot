@@ -15,7 +15,7 @@ import { runPrefix } from "./prefix.ts";
 import { rateForm, rateSubmit } from "./rate.ts";
 import { helpPage } from "./helppage.ts";
 import { basicsReply } from "./basics.ts";
-import { afkCommand, noteForm, noteSubmit } from "./afk.ts";
+import { afkCommand, unafkCommand, noteForm, noteSubmit } from "./afk.ts";
 import { remindForm, remindSubmit } from "./remind.ts";
 import { dashboard } from "./dashboard.ts";
 import { isOff, OFF_MESSAGE } from "./modules.ts";
@@ -128,6 +128,7 @@ export default {
     if (name === "commands") return basicsReply();
     if (name === "remind") return remindForm();
     if (name === "afk") return afkCommand(env, i);
+    if (name === "unafk") return unafkCommand(env, i);
     if (name === "gif") return gifCommand(env, ctx, i);
     if (name === "blacklist") return blacklistCommand(env, i);
     if (MESSAGE_COMMANDS.includes(name)) return messageCommand(env, ctx, i);

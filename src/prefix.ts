@@ -5,7 +5,7 @@ import { type Env, type Interaction, type Option, type PrefixMessage, type Resul
 import { catalog, type Opt } from "./commands.ts";
 import { helpMenu, commandList } from "./help.ts";
 import { basicsButton } from "./basics.ts";
-import { afkCommand } from "./afk.ts";
+import { afkCommand, unafkCommand } from "./afk.ts";
 import { remindButton } from "./remind.ts";
 import { isOff, OFF_MESSAGE } from "./modules.ts";
 import { moderationCommand, isModCommand } from "./moderation.ts";
@@ -179,6 +179,7 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
       : name === "gif" ? await gifCommand(env, ctx, i)
       : name === "blacklist" ? await blacklistCommand(env, i)
       : name === "afk" ? await afkCommand(env, i)
+      : name === "unafk" ? await unafkCommand(env, i)
       : name === "snipe" ? await snipeCommand(env, ctx, i)
       : name === "jail" ? await jailCommand(env, ctx, i)
       : INFO_COMMANDS.includes(name) ? await infoCommand(env, ctx, i)

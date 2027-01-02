@@ -11,6 +11,7 @@ const TEXT = [
   "`/rate` - opens a menu which you can use to rate the bot from 1 to 5.",
   "`/remind` - sets a reminder that DMs you when it's time.",
   "`/afk` - tells people you're away and takes messages for you.",
+  "`/unafk` - ends your AFK. Sending a message does too.",
   "`/serverinfo` - shows the server's channels, owner, and more.",
   "`/membercount` - displays the server's member count.",
   "-# These commands can be used by everyone.",
