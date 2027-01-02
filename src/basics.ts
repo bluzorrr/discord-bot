@@ -15,6 +15,8 @@ const TEXT = [
   "`/unafk` - ends your AFK. Sending a message does too.",
   "`/serverinfo` - shows the server's channels, owner, and more.",
   "`/membercount` - displays the server's member count.",
+  "`/userinfo` - shows when someone joined, their account age and roles.",
+  "`/avatar` - shows someone's avatar.",
   "-# These commands can be used by everyone.",
   "",
   `**[Click here to view all of the commands.](${COMMANDS_URL})**`,

@@ -985,6 +985,27 @@ await new Promise((r) => setImmediate(r));
 await bot.alarm();
 await gw({ op: 10, d: { heartbeat_interval: 1_000_000 } });
 assert.equal(sent.at(-1).op, 6); // resumes instead of starting over
+// userinfo and avatar
+const who = "123456789012345678";
+const card = async (name: string, permissions = "0") => {
+  const before = sentOut.length;
+  const answer = await interact(2, { name, options: [{ name: "user", value: who }] }, { permissions });
+  return JSON.stringify([answer, ...sentOut.slice(before)]);
+};
+assert.match(await card("userinfo"), /Account created[\s\S]*ID: 123456789012345678/);
+assert.doesNotMatch(await card("userinfo"), /ui:record/);
+assert.match(await card("userinfo", String(1n << 40n)), new RegExp(`ui:record:${who}`));
+assert.match(await card("avatar"), /avatar[\s\S]*cdn\.discordapp\.com\/embed\/avatars/);
+assert.match(text(await interact(3, { custom_id: `ui:record:${who}` }, { permissions: "0" })), /Only moderators/);
+const record = await interact(3, { custom_id: `ui:record:${who}` }, { permissions: String(1n << 40n) });
+assert.equal(record.data.flags, 64);
+assert.match(text(record), /Active warnings: \*\*0/);
+{
+  const before = sentOut.length;
+  await runPrefix(env, { id: "typed2", guild_id: "g", channel_id: "p", content: `b!userinfo <@${who}>`, author: { id: "me" }, member: { roles: ["mod"] }, mentions: [] });
+  assert.match(JSON.stringify(sentOut.slice(before)), /Account created/);
+}
+
 // reminders
 const { parseWait, runReminders } = await import("../src/remind.ts");
 assert.deepEqual(["10m", "in 2 hours and 30 minutes", "1 week", "30s", "soon", "2y"].map(parseWait), [600, 9000, 604800, null, null, null]);
@@ -1047,7 +1068,7 @@ assert.equal(woke.data.embeds, undefined);
 // only these show up for members without permissions
 const { commands: registered } = await import("../src/commands.ts");
 assert.deepEqual(registered.filter((c) => !c.default_member_permissions).map((c) => c.name).sort(), [
-  "afk", "commands", "gif", "gw", "imagelink", "leaderboard", "levelrole", "membercount", "rank", "rate", "remind", "reminders", "serverinfo", "unafk", "unverify", "verify",
+  "afk", "avatar", "commands", "gif", "gw", "imagelink", "leaderboard", "levelrole", "membercount", "rank", "rate", "remind", "reminders", "serverinfo", "unafk", "unverify", "userinfo", "verify",
 ]);
 writeFileSync("/tmp/rank.png", await bot.drawRank({ name: "bluzor.", avatar: "https://cdn.discordapp.com/a.png", level: 3, into: 173, need: 375, place: 7 }));
 console.log("All checks passed");

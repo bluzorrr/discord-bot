@@ -10,7 +10,7 @@ import { gifCommand } from "./gif.ts";
 import { blacklistCommand } from "./blacklist.ts";
 import { messageCommand, embedComponent, embedAutocomplete, greetingForm, MESSAGE_COMMANDS } from "./messages.ts";
 import { imageLinkCommand } from "./imagelink.ts";
-import { infoCommand, INFO_COMMANDS } from "./info.ts";
+import { infoCommand, recordButton, INFO_COMMANDS } from "./info.ts";
 import { runPrefix } from "./prefix.ts";
 import { rateForm, rateSubmit } from "./rate.ts";
 import { helpPage } from "./helppage.ts";
@@ -104,6 +104,7 @@ export default {
       if (i.data!.custom_id?.startsWith("gw:")) return giveawayComponent(env, ctx, i);
       if (i.data!.custom_id === "rate:save") return rateSubmit(env, ctx, i);
       if (i.data!.custom_id === "cmds:show") return basicsReply();
+      if (i.data!.custom_id?.startsWith("ui:record:")) return recordButton(env, i);
       if (i.data!.custom_id === "remind:open") return remindForm();
       if (i.data!.custom_id === "remind:save") return remindSubmit(env, i);
       if (i.data!.custom_id?.startsWith("rem:")) return remindersButton(env, i);
