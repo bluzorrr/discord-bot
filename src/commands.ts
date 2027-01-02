@@ -40,6 +40,8 @@ export const catalog: Command[] = [
   cmd("Moderation", "lock", "Stops members talking in this channel.", "", [reason]),
   cmd("Moderation", "unlock", "Lets members talk in this channel again.", "", [reason]),
   cmd("Moderation", "revert-case", "Undoes a moderation case and deletes it.", "02d4f3d5", [{ type: 3, name: "case_id", description: "Case ID", required: true, max_length: 12 }]),
+  cmd("Moderation", "note", "Saves a private staff note about a member.", "@User Asked about rules twice", [user(), { type: 3, name: "text", description: "The note", required: true, max_length: 500 }]),
+  cmd("Moderation", "notes", "Shows the staff notes about a member.", "@User", [user()]),
   cmd("Moderation", "view", "Looks things up, such as a moderation case.", "case 02d4f3d5", [sub("case", "Show what a moderation case was", [{ type: 3, name: "case_id", description: "Case ID", required: true, max_length: 12 }])]),
   cmd("Moderation", "modlog", "Chooses where moderation actions are logged.", "#mod-log", [textChannel(true)]),
   cmd("Moderation", "warnexpiry", "Sets how many days warnings last. 0 means forever.", "30", [int("days", "Days (0 = never expire)", 0, 365)]),
@@ -224,7 +226,7 @@ const [KICK, BAN, ADMIN, CHANNELS, SERVER, MESSAGES, NICKNAMES, ROLES, MODERATE]
 const STAFF: [bigint, string[]][] = [
   [BAN, ["ban", "unban"]],
   [KICK, ["kick"]],
-  [MODERATE, ["timeout", "untimeout", "warn", "warnings", "clearwarnings", "modstats", "revert-case", "view", "history", "jail"]],
+  [MODERATE, ["timeout", "untimeout", "warn", "warnings", "clearwarnings", "modstats", "revert-case", "view", "history", "jail", "note", "notes"]],
   [MESSAGES, ["purge", "snipe", "embed", "send", "variables"]],
   [CHANNELS, ["slowmode", "lock", "unlock"]],
   [NICKNAMES, ["setnick"]],

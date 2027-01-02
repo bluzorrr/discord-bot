@@ -1,10 +1,11 @@
 /** Runs "b!command ..." chat messages through the same code as the slash commands. */
 import { snipeCommand } from "./snipe.ts";
 import { jailCommand } from "./jail.ts";
-import { type Env, type Interaction, type Option, type PrefixMessage, type Result, api, send, no, sometimes, replyTo } from "./discord.ts";
+import { type Env, type Interaction, type Option, type PrefixMessage, type Result, api, send, no, sometimes, replyTo, has, PERM } from "./discord.ts";
 import { catalog, type Opt } from "./commands.ts";
 import { helpMenu, commandList } from "./help.ts";
 import { basicsButton } from "./basics.ts";
+import { noteCommand, showNotes } from "./notes.ts";
 import { afkCommand, unafkCommand } from "./afk.ts";
 import { remindButton } from "./remind.ts";
 import { isOff, OFF_MESSAGE } from "./modules.ts";
@@ -35,8 +36,8 @@ export function parseArgs(wanted: Opt[], words: string[]): Option[] | null {
     else if (o.type === 4) {
       const n = Number(word);
       if (Number.isInteger(n) && n >= ((o.min_value as number) ?? n) && n <= ((o.max_value as number) ?? n)) value = n;
-    } else if (o.name === "reason" || o.name === "nickname") {
-      value = words.slice(at).join(" ").slice(0, o.name === "reason" ? 400 : 32);
+    } else if (o.name === "reason" || o.name === "nickname" || o.name === "text") {
+      value = words.slice(at).join(" ").slice(0, o.name === "nickname" ? 32 : o.name === "text" ? 500 : 400);
       at = words.length;
       options.push({ name: o.name, value });
       continue;
@@ -172,12 +173,18 @@ export async function runPrefix(env: Env, message: PrefixMessage): Promise<void>
     member: { user: { id: message.author.id }, roles: message.member.roles, permissions: String(permissions) },
     data: { name, options, resolved: { users: Object.fromEntries(message.mentions.map((u) => [u.id, u])) } },
   };
+  // The list is private, so a typed b!notes gets a button instead.
+  if (name === "notes") {
+    if (!has(env, i, PERM.MODERATE)) return answer(no("You don't have permission to use that."));
+    return void (await showNotes(env, message.channel_id, message.id, String(options[0].value)));
+  }
   const pending: Promise<unknown>[] = [];
   const ctx = { waitUntil: (p: Promise<unknown>) => pending.push(p) } as unknown as ExecutionContext;
   try {
     const response = name === "gw" ? await giveawayCommand(env, ctx, i)
       : name === "gif" ? await gifCommand(env, ctx, i)
       : name === "blacklist" ? await blacklistCommand(env, i)
+      : name === "note" ? await noteCommand(env, i)
       : name === "afk" ? await afkCommand(env, i)
       : name === "unafk" ? await unafkCommand(env, i)
       : name === "snipe" ? await snipeCommand(env, ctx, i)

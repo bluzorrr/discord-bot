@@ -11,6 +11,8 @@ import type { Responder } from "./autoresponder.ts";
 import { channelPermissions } from "./access.ts";
 import { MULTIPLIERS } from "./xp.ts";
 import { LOG_GROUPS, LOG_EVENTS, type LogChannels } from "./logs.ts";
+import { MAX_STICKIES } from "./sticky.ts";
+import { appealConfig, appealLink, saveAppealConfig, MAX_QUESTIONS, type AppealConfig } from "./appeals.ts";
 import { RAID_ACTIONS, type RaidAction, type RaidConfig } from "./antiraid.ts";
 import { MAX_BLOCKS, type Area, type BlockKind } from "./blocks.ts";
 
@@ -277,6 +279,79 @@ ${select("ping", "Role to ping", options(pingable, c.ping, "Nobody", "@"))}</sec
 <p>While raid mode is on, newcomers get no join roles and no welcome message, unless you chose to only alert. Bots aren't counted.</p>`);
 }
 
+// --- sticky messages
+
+export async function stickyMessages(p: Panel): Promise<Response> {
+  const path = `${p.home}/sticky`;
+  const bot = gateway(p.env);
+  if (p.form) {
+    const channel = p.channels.find((c) => c.id === text(p.form!, "channel"))?.id;
+    if (text(p.form, "action") === "remove") {
+      await bot.removeSticky(p.guild, text(p.form, "channel")); // only ever this server's own
+      return done(path);
+    }
+    const message = text(p.form, "message").slice(0, 2000);
+    if (!channel) return problem(p, path, "Choose a channel.");
+    if (!message) return problem(p, path, "Write the message.");
+    const me = await api<{ roles: string[] }>(p.env, "GET", `/guilds/${p.guild}/members/${p.env.DISCORD_APPLICATION_ID}`);
+    const here = await channelPermissions(p.env, p.guild, channel, p.env.DISCORD_APPLICATION_ID, me.roles);
+    const needed = (1n << 10n) | PERM.SEND | (1n << 14n);
+    if (here === null || (!(here & (1n << 3n)) && (here & needed) !== needed)) return problem(p, path, "I need View Channel, Send Messages and Embed Links there.");
+    if (!(await bot.setSticky(p.guild, channel, message))) return problem(p, path, `A server can have ${MAX_STICKIES} sticky messages. Remove one first.`);
+    return done(path);
+  }
+  const all: { channel_id: string; text: string }[] = await bot.stickies(p.guild);
+  const list = all.map((s) => item(`# ${escape(p.channels.find((c) => c.id === s.channel_id)?.name ?? "deleted channel")}`, escape(s.text.slice(0, 150)),
+    remove(p, path, { action: "remove", channel: s.channel_id }))).join("");
+  return show(p, "Sticky messages", `<section class="panel">${list || "<p>No sticky messages yet.</p>"}</section>
+<h2>Add or replace one</h2><form method="post" action="${path}">${hidden(p)}<section class="panel">
+${select("channel", "Channel", options(p.channels, null, "Choose a channel", "# "))}
+<label>Message<textarea name="message" rows="5" maxlength="2000" required></textarea></label></section>
+<p class="actions end"><button>Post sticky message</button></p></form>
+<p>It moves back to the bottom a few seconds after someone writes in the channel.</p>`);
+}
+
+// --- ban appeals
+
+export async function appeals(p: Panel): Promise<Response> {
+  if (!can(p, PERM.BAN)) return forbidden(p, "Ban Members");
+  const path = `${p.home}/appeals`;
+  if (p.form) {
+    const config: AppealConfig = {
+      enabled: p.form.has("enabled"),
+      channel: p.channels.find((c) => c.id === text(p.form!, "channel"))?.id ?? null,
+      questions: text(p.form, "questions").split("\n").map((q) => q.trim().slice(0, 200)).filter(Boolean),
+      days: Number(text(p.form, "days")),
+      intro: text(p.form, "intro").slice(0, 1000),
+    };
+    if (!config.questions.length || config.questions.length > MAX_QUESTIONS) return problem(p, path, `Write 1 to ${MAX_QUESTIONS} questions, one per line.`);
+    if (!Number.isInteger(config.days) || config.days < 0 || config.days > 365) return problem(p, path, "The wait must be from 0 to 365 days.");
+    if (config.enabled) {
+      if (!config.channel) return problem(p, path, "Choose the channel where your staff read appeals.");
+      const me = await api<{ roles: string[] }>(p.env, "GET", `/guilds/${p.guild}/members/${p.env.DISCORD_APPLICATION_ID}`);
+      const mine = p.roles.filter((r) => r.id === p.guild || me.roles.includes(r.id)).reduce((all, r) => all | BigInt(r.permissions), 0n);
+      if (!(mine & (PERM.BAN | (1n << 3n)))) return problem(p, path, "Give my role <b>Ban Members</b> first.");
+      const here = await channelPermissions(p.env, p.guild, config.channel, p.env.DISCORD_APPLICATION_ID, me.roles);
+      const needed = (1n << 10n) | PERM.SEND | (1n << 14n);
+      if (here === null || (!(here & (1n << 3n)) && (here & needed) !== needed)) return problem(p, path, "I need View Channel, Send Messages and Embed Links in that channel.");
+    }
+    await saveAppealConfig(p.env, p.guild, config);
+    return done(path);
+  }
+  const c = await appealConfig(p.env, p.guild);
+  const link = appealLink(p.env, p.guild);
+  return show(p, "Ban appeals", `<section class="panel"><h2>Your appeal link</h2><p><a href="${link}">${escape(link)}</a></p>
+<p>It is added to the DM when you ban someone with <code>/ban</code>. Share it with anyone banned another way.</p></section>
+<form method="post" action="${path}">${hidden(p)}<section class="panel">
+${check("enabled", "Ban appeals are on", c.enabled)}
+${select("channel", "Where staff read appeals (keep it private)", options(p.channels, c.channel, "Choose a channel", "# "))}
+<label>Questions, one per line (up to ${MAX_QUESTIONS})<textarea name="questions" rows="5" maxlength="1100">\n${escape(c.questions.join("\n"))}</textarea></label>
+<label>Text above the form (optional)<textarea name="intro" rows="3" maxlength="1000">\n${escape(c.intro)}</textarea></label>
+${input("days", "Days to wait before appealing again after a denial", c.days, `inputmode="numeric"`)}
+</section><p class="save"><button>Save changes</button></p></form>
+<p>Staff need Ban Members to accept or deny. Accepting unbans the person.</p>`);
+}
+
 // --- applications
 
 export async function applications(p: Panel): Promise<Response> {
@@ -379,7 +454,9 @@ export async function roles(p: Panel): Promise<Response> {
   if (p.form) {
     const action = text(p.form, "action");
     const id = text(p.form, "role");
-    if (action === "add-auto") {
+    if (action === "sticky") {
+      await gateway(p.env).setStickyRoles(p.guild, p.form.has("sticky"));
+    } else if (action === "add-auto") {
       if (!allowed.some((r) => r.id === id)) return problem(p, path, "That role can't be given out.");
       if (chosen.length >= 5 && !chosen.includes(id)) return problem(p, path, "You can give up to 5 roles on join.");
       await p.env.DB.prepare("INSERT OR IGNORE INTO autoroles (guild_id, role_id) VALUES (?, ?)").bind(p.guild, id).run();
@@ -402,7 +479,12 @@ export async function roles(p: Panel): Promise<Response> {
     const n = d.menu?.roles.length ?? 0;
     return item(escape(e.name), n ? `${n} role${n === 1 ? "" : "s"} in the menu` : "No role menu yet", `<a class="button small" href="${path}/${e.name}">Configure</a>`);
   }).join("");
-  return show(p, "Role management", `
+  const sticky = await gateway(p.env).stickyRoles(p.guild);
+  const joins = (await gateway(p.env).seesJoins()) ? "" : "<p><b>I can't see members joining</b>, so this can't work yet. The bot's owner has to switch on the Server Members intent.</p>";
+  const stickySection = `<h2>Sticky roles</h2><form method="post" action="${path}">${hidden(p, { action: "sticky" })}<section class="panel">
+<p>Members who leave and rejoin get their old roles back. Roles with moderation or admin permissions are never given back.</p>${joins}
+${check("sticky", "Sticky roles are on", sticky)}</section><p class="save"><button>Save changes</button></p></form>`;
+  return show(p, "Role management", `${stickySection}
 <section class="panel"><h2>Auto-role on join</h2><p>New members (not bots) get these roles.</p>${autoList}
 <form method="post" action="${path}">${hidden(p, { action: "add-auto" })}${select("role", "Add a role", options(allowed.filter((r) => !chosen.includes(r.id)), null, "Choose a role", "@"))}<button class="small">Add role</button></form></section>
 <h2>Reaction role embeds</h2><section class="panel">${menus || "<p>No embeds yet.</p>"}</section>

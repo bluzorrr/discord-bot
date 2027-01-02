@@ -96,7 +96,7 @@ export const replyTo = (i: Interaction) =>
     : {};
 
 /** Buttons and menus of staff panels, which belong to whoever ran the command. Other buttons are for everyone. */
-const PERSONAL = /^(em|rm|ae|hist|warns|cmds|remind):/;
+const PERSONAL = /^(em|rm|ae|hist|warns|cmds|remind|notes):/;
 export function someoneElses(env: Env, i: Interaction): boolean {
   if (!PERSONAL.test(i.data!.custom_id ?? "")) return false;
   const by = i.message?.interaction_metadata?.user.id ?? i.message?.referenced_message?.author.id;

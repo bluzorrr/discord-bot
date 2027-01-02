@@ -27,3 +27,8 @@ CREATE TABLE IF NOT EXISTS web_sessions (id TEXT PRIMARY KEY, user_id TEXT NOT N
 CREATE TABLE IF NOT EXISTS disabled_modules (guild_id TEXT, module TEXT, PRIMARY KEY (guild_id, module));
 CREATE TABLE IF NOT EXISTS gw_templates (guild_id TEXT, name TEXT, data TEXT NOT NULL, PRIMARY KEY (guild_id, name));
 CREATE TABLE IF NOT EXISTS autoroles (guild_id TEXT, role_id TEXT, PRIMARY KEY (guild_id, role_id));
+CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, author_id TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS notes_member ON notes (guild_id, user_id);
+CREATE TABLE IF NOT EXISTS appeal_config (guild_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS appeals (id TEXT PRIMARY KEY, guild_id TEXT NOT NULL, user_id TEXT NOT NULL, answers TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, decided_at INTEGER, decided_by TEXT, reason TEXT);
+CREATE INDEX IF NOT EXISTS appeals_member ON appeals (guild_id, user_id);

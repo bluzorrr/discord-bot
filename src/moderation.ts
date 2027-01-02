@@ -1,4 +1,5 @@
 import { automod } from "./automod.ts";
+import { appealConfig, appealLink } from "./appeals.ts";
 import { roleCommand, ROLE_COMMANDS } from "./roles.ts";
 import { release } from "./jail.ts";
 import { type Env, type Interaction, api, defer, reply, has, isOwner, ok, no, note, embeds, send, type Result, type User, avatarUrl, pager, optionMap, PERM, sometimes } from "./discord.ts";
@@ -299,8 +300,8 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
     };
     const tell = (what: string) => dm(env, guild, user, `${what}\n**Reason:** ${reason}\nCase: ${id}`);
     /** Bans and kicks are announced first, because afterwards the DM can no longer be delivered. */
-    const tellThen = async (what: string, action: () => Promise<unknown>) => {
-      const told = await tell(what);
+    const tellThen = async (what: string, action: () => Promise<unknown>, after = "") => {
+      const told = await dm(env, guild, user, `${what}\n**Reason:** ${reason}\nCase: ${id}${after}`);
       try {
         await action();
       } catch (err) {
@@ -316,8 +317,9 @@ export function moderationCommand(env: Env, ctx: ExecutionContext, i: Interactio
 
     switch (name) {
       case "ban": {
+        const appeal = (await appealConfig(env, guild)).enabled ? `\nYou can appeal here: ${appealLink(env, guild)}` : "";
         const told = await tellThen("You were **banned** from {server}.", () =>
-          api(env, "PUT", `/guilds/${guild}/bans/${user}`, { delete_message_seconds: (o.delete_days ?? 0) * 86400 }, reason));
+          api(env, "PUT", `/guilds/${guild}/bans/${user}`, { delete_message_seconds: (o.delete_days ?? 0) * 86400 }, reason), appeal);
         return record(did(`banned ${who}`), { told });
       }
       case "unban":

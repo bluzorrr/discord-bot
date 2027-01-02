@@ -7,6 +7,7 @@ import { page, escape, TOS_URL, POLICY_URL } from "./theme.ts";
 import { gateway } from "./leveling.ts";
 import { offModules, switchModule, SWITCHABLE } from "./modules.ts";
 import * as panels from "./panels.ts";
+import { appealConfig, appealLink, saveAppealConfig } from "./appeals.ts";
 
 const BASE = "/bot/dashboard";
 const DAY = 86400;
@@ -17,7 +18,7 @@ const cookie = (req: Request, name: string) => req.headers.get("cookie")?.match(
 const setCookie = (name: string, value: string, age: number) => `${name}=${value}; Path=/bot; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`;
 const canManage = (permissions: bigint) => (permissions & (PERM.MANAGE_GUILD | (1n << 3n))) !== 0n;
 
-interface Session { id: string; user_id: string; username: string; guilds: string; csrf: string }
+export interface Session { id: string; user_id: string; username: string; guilds: string; csrf: string }
 interface Guild { id: string; name: string; icon?: string | null; owner_id: string; roles: panels.Role[] }
 interface Access { info: Guild; roles: string[]; permissions: bigint }
 
@@ -42,14 +43,13 @@ export async function dashboard(env: Env, req: Request, url: URL): Promise<Respo
   if (path === "/login") {
     const state = random();
     const query = new URLSearchParams({ client_id: env.DISCORD_APPLICATION_ID, response_type: "code", redirect_uri: `${home}/callback`, scope: "identify guilds", state });
-    return go(`https://discord.com/oauth2/authorize?${query}`, [setCookie("bd_state", state, 600)]);
+    // Someone appealing a ban goes back to that form after signing in.
+    const next = url.searchParams.get("next")?.match(/^\d{17,20}$/)?.[0] ?? "";
+    return go(`https://discord.com/oauth2/authorize?${query}`, [setCookie("bd_state", state, 600), setCookie("bd_next", next, next ? 600 : 0)]);
   }
   if (path === "/callback") return callback(env, req, url);
 
-  const token = cookie(req, "bd_session");
-  const session = token
-    ? await env.DB.prepare("SELECT * FROM web_sessions WHERE id = ? AND expires > ?").bind(await sha(token), now()).first<Session>()
-    : null;
+  const session = await sessionFor(env, req);
   if (!session) return signInPage();
 
   const form = req.method === "POST" ? await req.formData().catch(() => new FormData()) : null;
@@ -64,6 +64,11 @@ export async function dashboard(env: Env, req: Request, url: URL): Promise<Respo
   if (at) return server(env, session, at[1], at[2] ?? "", at[3] ?? "", form, url);
   if (path === "") return servers(env, session);
   return page("Not found", `<p><a href="${BASE}">Back to the dashboard</a></p>`, 404);
+}
+
+export async function sessionFor(env: Env, req: Request): Promise<Session | null> {
+  const token = cookie(req, "bd_session");
+  return token ? env.DB.prepare("SELECT * FROM web_sessions WHERE id = ? AND expires > ?").bind(await sha(token), now()).first<Session>() : null;
 }
 
 async function callback(env: Env, req: Request, url: URL): Promise<Response> {
@@ -93,7 +98,8 @@ async function callback(env: Env, req: Request, url: URL): Promise<Response> {
   await env.DB.prepare("DELETE FROM web_sessions WHERE expires < ?").bind(now()).run();
   await env.DB.prepare("INSERT INTO web_sessions (id, user_id, username, guilds, csrf, expires) VALUES (?, ?, ?, ?, ?, ?)")
     .bind(await sha(token), me.id, me.username, JSON.stringify(guilds), random(), now() + DAY).run();
-  return go(env.DASHBOARD_URL!, [setCookie("bd_session", token, DAY), setCookie("bd_state", "", 0)]);
+  const next = cookie(req, "bd_next");
+  return go(next ? appealLink(env, next) : env.DASHBOARD_URL!, [setCookie("bd_session", token, DAY), setCookie("bd_state", "", 0), setCookie("bd_next", "", 0)]);
 }
 
 function serverIcon(g: { id: string; name: string; icon?: string | null }): string {
@@ -139,7 +145,7 @@ type Channel = panels.Channel;
 const PAGES: Record<string, string> = { leveling: "Leveling", moderation: "Moderation", welcome: "Welcome messages", boost: "Boost messages" };
 /** Pages that manage lists of things have their own code. */
 const PANELS: Record<string, (p: panels.Panel) => Promise<Response>> = {
-  giveaways: panels.giveaways, roles: panels.roles, autoresponder: panels.autoresponder, honeypot: panels.honeypot, look: panels.appearance, applications: panels.applications, logging: panels.logging, antiraid: panels.antiraid,
+  giveaways: panels.giveaways, roles: panels.roles, autoresponder: panels.autoresponder, honeypot: panels.honeypot, look: panels.appearance, applications: panels.applications, logging: panels.logging, antiraid: panels.antiraid, sticky: panels.stickyMessages, appeals: panels.appeals,
 };
 const GREETINGS: Record<string, string> = { welcome: "greet", boost: "boost" };
 /** Cards whose switch turns a group of commands on or off. */
@@ -205,8 +211,8 @@ async function server(env: Env, session: Session, guild: string, section: string
 /** The first thing shown for a server: every module, with its switch. */
 async function modules(env: Env, session: Session, guild: string, info: Guild): Promise<Response> {
   const home = `${BASE}/server/${guild}`;
-  const [level, off, greet, boost, raid] = await Promise.all([
-    gateway(env).levelSettings(guild), offModules(env, guild), greetingRow(env, guild, "greet"), greetingRow(env, guild, "boost"), gateway(env).raidConfig(guild),
+  const [level, off, greet, boost, raid, appeal] = await Promise.all([
+    gateway(env).levelSettings(guild), offModules(env, guild), greetingRow(env, guild, "greet"), greetingRow(env, guild, "boost"), gateway(env).raidConfig(guild), appealConfig(env, guild),
   ]);
   const card = (key: string, title: string, about: string, on: boolean | null, manage: boolean) => {
     const power = on === null ? "" : `<form method="post" action="${home}/toggle"><input type="hidden" name="csrf" value="${session.csrf}"><input type="hidden" name="module" value="${key}"><input type="hidden" name="state" value="${on ? "off" : "on"}"><button class="switch" role="switch" aria-checked="${on}" aria-label="Turn ${title} ${on ? "off" : "on"}"></button></form>`;
@@ -218,10 +224,12 @@ async function modules(env: Env, session: Session, guild: string, info: Guild): 
 ${card("leveling", "Leveling", "XP, ranks and level-up messages.", !!level.enabled, true)}
 ${card("moderation", "Moderation", "Bans, warnings, jail and the mod log.", !off.has("Moderation"), true)}
 ${card("antiraid", "Anti-raid", "Spots join floods and stops them.", raid.enabled, true)}
+${card("appeals", "Ban appeals", "A web form for banned members, answered by your staff.", appeal.enabled, true)}
+${card("sticky", "Sticky messages", "Keeps a message at the bottom of a channel.", null, true)}
 ${card("logging", "Logging", "Deleted messages, role and channel changes, voice and honeypot logs.", null, true)}
 ${card("welcome", "Welcome", "Greets members when they join.", !!greet?.channel_id, true)}
 ${card("boost", "Boost messages", "Thanks members who boost.", !!boost?.channel_id, true)}
-${card("roles", "Role management", "Auto-role on join, reaction role embeds and role commands.", !off.has("Roles"), true)}
+${card("roles", "Role management", "Auto-role, sticky roles, reaction role embeds and role commands.", !off.has("Roles"), true)}
 ${card("giveaways", "Giveaways", "Templates and host roles.", !off.has("Giveaways"), true)}
 ${card("autoresponder", "Autoresponder", "Automatic replies to words and phrases.", !off.has("Autoresponder"), true)}
 ${card("honeypot", "Honeypot", "Trap channels that catch spam bots.", !off.has("Honeypot"), true)}
@@ -245,6 +253,9 @@ async function toggle(env: Env, guild: string, home: string, form: FormData): Pr
     // Turning it on goes through its page, where permissions are checked.
     if (on) return go(`${home}/antiraid`, [], 303);
     await gateway(env).setRaidConfig(guild, { ...(await gateway(env).raidConfig(guild)), enabled: false });
+  } else if (key === "appeals") {
+    if (on) return go(`${home}/appeals`, [], 303);
+    await saveAppealConfig(env, guild, { ...(await appealConfig(env, guild)), enabled: false });
   } else if (GREETINGS[key]) {
     // These are on when they have a channel, so turning one on means choosing it.
     if (on) return go(`${home}/${key}`, [], 303);

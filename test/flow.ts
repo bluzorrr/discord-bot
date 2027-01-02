@@ -883,6 +883,99 @@ assert.match(await tab("antiraid"), /Anti-raid is on[\s\S]*value="ban" selected/
 }
 assert.equal((await dash(`${settingsPath}/toggle`, { cookie: session, body: `csrf=${csrf}&module=antiraid&state=off` })).status, 303);
 assert.equal((await bot.raidConfig(G1)).enabled, false);
+// sticky roles and sticky messages
+assert.equal(await saveTab("roles", "action=sticky&sticky=on"), 303);
+assert.equal(await bot.stickyRoles(G1), true);
+assert.match(await tab("roles"), /Sticky roles are on/);
+{
+  const st = await import("../src/sticky.ts");
+  st.remember(storage.sql, "g", "u", ["r1"]); // off in this server, so nothing is kept
+  assert.equal(storage.sql.exec("SELECT * FROM member_roles WHERE guild_id = 'g'").toArray().length, 0);
+  st.switchRoles(storage.sql, "g", true);
+  st.remember(storage.sql, "g", "u", ["low", "mod", "bot"]);
+  const before = calls.length;
+  await st.restoreRoles(env, storage.sql, "g", "u");
+  assert.deepEqual(calls.slice(before).filter((c) => c.startsWith("PUT")), ["PUT /guilds/g/members/u/roles/low"]); // not the moderator role
+  st.switchRoles(storage.sql, "g", false);
+  assert.equal(storage.sql.exec("SELECT * FROM member_roles WHERE guild_id = 'g'").toArray().length, 0);
+}
+assert.equal(await saveTab("roles", "action=sticky"), 303);
+assert.equal(await bot.stickyRoles(G1), false);
+assert.equal(await saveTab("sticky", "channel=999&message=Rules"), 400);
+assert.equal(await saveTab("sticky", "channel=555&message=Read+the+rules"), 303);
+assert.match(await tab("sticky"), /# general[\s\S]*Read the rules/);
+{
+  const st = await import("../src/sticky.ts");
+  let from = sentOut.length;
+  assert.equal(await st.runStickies(env, storage.sql), null);
+  assert.match(JSON.stringify(sentOut.slice(from)), /Read the rules/);
+  assert.ok(st.bump(storage.sql, "555")! > Date.now());
+  assert.equal(st.bump(storage.sql, "555"), null); // already due
+  storage.sql.exec("UPDATE stickies SET due = 1");
+  const before = calls.length;
+  await st.runStickies(env, storage.sql);
+  assert.deepEqual(calls.slice(before), ["DELETE /channels/555/messages/msg1", "POST /channels/555/messages"]);
+}
+assert.equal(await saveTab("sticky", "action=remove&channel=555"), 303);
+assert.equal((await bot.stickies(G1)).length, 0);
+
+// ban appeals: set up on the dashboard, answered on the web, decided in Discord
+assert.equal(await saveTab("appeals", "enabled=on&channel=&questions=Why&days=30"), 400);
+assert.equal(await saveTab("appeals", "enabled=on&channel=555&questions=&days=30"), 400);
+dashRoles.splice(0, dashRoles.length, "boss");
+assert.equal(await saveTab("appeals", "enabled=on&channel=555&questions=Why+unban%3F&days=30&intro=Be+honest"), 303);
+assert.match(await tab("appeals"), /bluzor\.dev\/bot\/appeal\/900000000000000001/);
+const appealPath = `/bot/appeal/${G1}`;
+assert.match((await dash(appealPath)).html, /Sign in with Discord[\s\S]*/);
+const again = await dash(`/bot/dashboard/login?next=${G1}`);
+assert.match(again.cookies, new RegExp(`bd_next=${G1}`));
+const state2 = new URL(again.to).searchParams.get("state")!;
+assert.equal((await dash(`/bot/dashboard/callback?code=c&state=${state2}`, { cookie: `bd_state=${state2}; bd_next=${G1}` })).to, `https://bluzor.dev${appealPath}`);
+assert.match((await dash(appealPath, { cookie: session })).html, /Be honest[\s\S]*Why unban\?/);
+assert.equal((await dash(appealPath, { cookie: session, body: "csrf=bad&q0=x" })).status, 403);
+assert.equal((await dash(appealPath, { cookie: session, body: `csrf=${csrf}&q0=` })).status, 400);
+let sentBefore = sentOut.length;
+assert.equal((await dash(appealPath, { cookie: session, body: `csrf=${csrf}&q0=Sorry` })).status, 303);
+const appealPost = sentOut.slice(sentBefore).find((m) => m.path === "/channels/555/messages")!.payload;
+assert.match(JSON.stringify(appealPost), /Sorry[\s\S]*appeal:yes:/);
+sentBefore = sentOut.length;
+await dash(appealPath, { cookie: session, body: `csrf=${csrf}&q0=Again` });
+assert.equal(sentOut.length, sentBefore); // one waiting appeal at a time
+assert.match((await dash(appealPath, { cookie: session })).html, /waiting for the staff/);
+const appealId = appealPost.components[0].components[0].custom_id.split(":")[2];
+d1.prepare("UPDATE appeals SET guild_id = 'g' WHERE id = ?").run(appealId);
+assert.match(text(await interact(3, { custom_id: `appeal:yes:${appealId}` }, { permissions: "0" })), /Ban Members/);
+assert.equal((await interact(3, { custom_id: `appeal:no:${appealId}` }, { permissions: "4" })).type, 9);
+const callsBefore = calls.length;
+const accepted = await interact(3, { custom_id: `appeal:yes:${appealId}` }, { permissions: "4" });
+assert.equal(accepted.type, 7);
+assert.match(JSON.stringify(accepted.data), /Accepted and unbanned/);
+assert.ok(calls.slice(callsBefore).includes("DELETE /guilds/g/bans/700000000000000001"));
+assert.match(text(await interact(3, { custom_id: `appeal:yes:${appealId}` }, { permissions: "4" })), /already been decided/);
+
+// staff notes
+const about = "123456789012345678";
+const noteStaff = { permissions: String(1n << 40n) };
+const noteRun = (name: string, o: any, who: any = noteStaff) => interact(2, { name, options: opts(o) }, who);
+assert.match(text(await noteRun("note", { user: about, text: "x" }, { permissions: "0" })), /permission/);
+for (let n = 1; n <= 7; n++) assert.equal((await noteRun("note", { user: about, text: `note number ${n}` })).data.flags, 64);
+const page1 = JSON.stringify((await noteRun("notes", { user: about })).data);
+assert.match(page1, /7 notes · page 1 of 2[\s\S]*note number 7[\s\S]*note number 3/);
+assert.doesNotMatch(page1, /note number 2/);
+const page2 = await interact(3, { custom_id: `notes:page:${about}:1` }, noteStaff);
+assert.match(JSON.stringify(page2.data), /note number 2[\s\S]*note number 1/);
+const removal = JSON.stringify(page2.data).match(/notes:del:\d+:\d+:1/)![0];
+assert.match(JSON.stringify((await interact(3, { custom_id: removal }, noteStaff)).data), /6 notes/);
+assert.match(text(await interact(3, { custom_id: `notes:page:${about}:0` }, { permissions: "0" })), /permission/);
+for (const typed of [`b!note <@${about}> seen in voice chat`, `b!notes <@${about}>`]) {
+  const before = sentOut.length;
+  await runPrefix(env, { id: "typed3", guild_id: "g", channel_id: "p", content: typed, author: { id: "me" }, member: { roles: ["mod"] }, mentions: [] });
+  const out = JSON.stringify(sentOut.slice(before));
+  assert.match(out, typed.startsWith("b!notes") ? /notes:open/ : /Note saved/);
+  assert.doesNotMatch(out, /seen in voice chat|note number/); // nothing private in the channel
+}
+assert.match(JSON.stringify((await interact(3, { custom_id: `notes:open:${about}` }, noteStaff)).data), /seen in voice chat/);
+
 dashRoles.length = 0; // lost the role
 assert.equal(await saveTab("leveling", "leveling=on"), 403);
 assert.equal((await dash("/bot/dashboard/server/900000000000000002", { cookie: session })).status, 403);

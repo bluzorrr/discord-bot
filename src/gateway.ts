@@ -16,6 +16,7 @@ import { ratingStatus } from "./rate.ts";
 import * as afk from "./afk.ts";
 import * as rm from "./remind.ts";
 import * as ar from "./antiraid.ts";
+import * as st from "./sticky.ts";
 import { levelUpCard, leaderboardCard, rankCard, type Entry, type Rank } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
@@ -59,6 +60,7 @@ export class Gateway extends DurableObject<Env> {
     afk.createAfkTables(this.ctx.storage.sql);
     rm.createReminderTables(this.ctx.storage.sql);
     ar.createRaidTables(this.ctx.storage.sql);
+    st.createStickyTables(this.ctx.storage.sql);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS replies (id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT, at INTEGER)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS starring (message_id TEXT PRIMARY KEY, job TEXT)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS hiding (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, role_id TEXT, channel_id TEXT)");
@@ -100,6 +102,9 @@ export class Gateway extends DurableObject<Env> {
     if (await afk.runNotices(this.env, this.ctx.storage.sql)) await this.wakeBy(Date.now() + 2000);
     const reminder = await rm.runReminders(this.env, this.ctx.storage.sql);
     if (reminder !== null) await this.wakeBy(reminder);
+    const sticky = await st.runStickies(this.env, this.ctx.storage.sql);
+    if (sticky !== null) await this.wakeBy(Math.max(sticky, Date.now() + 1000));
+    if (await st.snapshot(this.env, this.ctx.storage.sql)) await this.wakeBy(Date.now() + 2000);
     sn.forgetOld(this.ctx.storage.sql);
     lg.forgetOldLogs(this.ctx.storage.sql);
     if (await lg.flushLogs(this.env, this.ctx.storage.sql)) await this.wakeBy(Date.now() + 2000);
@@ -143,6 +148,20 @@ export class Gateway extends DurableObject<Env> {
 
   reminders(user: string) { return rm.listReminders(this.ctx.storage.sql, user); }
   unremind(user: string, id: number) { rm.removeReminder(this.ctx.storage.sql, user, id); }
+
+  // Used by the dashboard.
+  stickyRoles(guild: string) { return st.rolesOn(this.ctx.storage.sql, guild); }
+  async setStickyRoles(guild: string, on: boolean) {
+    st.switchRoles(this.ctx.storage.sql, guild, on);
+    if (on) await this.wakeBy(Date.now());
+  }
+  stickies(guild: string) { return st.stickies(this.ctx.storage.sql, guild); }
+  async setSticky(guild: string, channel: string, text: string) {
+    const added = st.setSticky(this.ctx.storage.sql, guild, channel, text);
+    if (added) await this.wakeBy(Date.now());
+    return added;
+  }
+  removeSticky(guild: string, channel: string) { return st.removeSticky(this.env, this.ctx.storage.sql, guild, channel); }
 
   raidConfig(guild: string) { return ar.raidConfig(this.ctx.storage.sql, guild); }
   setRaidConfig(guild: string, config: ar.RaidConfig) { ar.setRaidConfig(this.ctx.storage.sql, guild, config); }
@@ -368,6 +387,12 @@ export class Gateway extends DurableObject<Env> {
       await this.wakeBy(Date.now() + 1000);
     }
 
+    // Any message but mine pushes a sticky one down.
+    if (t === "MESSAGE_CREATE" && d.author?.id !== this.env.DISCORD_APPLICATION_ID) {
+      const due = st.bump(this.ctx.storage.sql, d.channel_id);
+      if (due !== null) await this.wakeBy(due);
+    }
+
     if (op === 10) { // hello
       if (this.beat) clearInterval(this.beat);
       this.beat = setInterval(() => {
@@ -415,10 +440,13 @@ export class Gateway extends DurableObject<Env> {
         if (joined.work) await this.ctx.storage.setAlarm(Date.now());
         // Raiders get no roles and no welcome.
         if (!joined.hold) {
+          await st.restoreRoles(this.env, this.ctx.storage.sql, d.guild_id, d.user.id).catch((err) => console.error(err));
           await giveJoinRoles(this.env, d.guild_id, d.user.id).catch((err) => console.error(err));
           await this.queueGreet(d.guild_id, "greet", d.user);
         }
       }
+    } else if (t === "GUILD_MEMBER_UPDATE") {
+      if (!d.user.bot) st.remember(this.ctx.storage.sql, d.guild_id, d.user.id, d.roles);
     } else if (t === "MESSAGE_DELETE" || t === "MESSAGE_UPDATE") {
       sn.watchSnipes(this.ctx.storage.sql, t, d);
     } else if (t === "MESSAGE_REACTION_ADD" || t === "MESSAGE_REACTION_REMOVE") {

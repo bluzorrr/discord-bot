@@ -15,9 +15,11 @@ import { runPrefix } from "./prefix.ts";
 import { rateForm, rateSubmit } from "./rate.ts";
 import { helpPage } from "./helppage.ts";
 import { basicsReply } from "./basics.ts";
+import { noteCommand, noteButton, NOTE_COMMANDS } from "./notes.ts";
+import { appealPage, appealButton, appealLink } from "./appeals.ts";
 import { afkCommand, unafkCommand, noteForm, noteSubmit } from "./afk.ts";
 import { remindForm, remindSubmit, remindersCommand, remindersButton } from "./remind.ts";
-import { dashboard } from "./dashboard.ts";
+import { dashboard, sessionFor } from "./dashboard.ts";
 import { isOff, OFF_MESSAGE } from "./modules.ts";
 import { autoresponderCommand, autoresponderAutocomplete } from "./autoresponder.ts";
 import { snipeCommand } from "./snipe.ts";
@@ -65,6 +67,12 @@ export default {
     if (req.method === "GET" && url.pathname === "/bot/commands") return helpPage();
     if (req.method === "GET" && url.pathname === "/bot/tos") return termsPage();
     if (req.method === "GET" && url.pathname === "/bot/policy") return privacyPage();
+    const appeal = url.pathname.match(/^\/bot\/appeal\/(\d{17,20})\/?$/);
+    if (appeal) {
+      // The sign-in cookie only works on the public address.
+      if (!req.headers.get("x-dashboard-proxy")) return Response.redirect(appealLink(env, appeal[1]), 302);
+      return appealPage(env, req, url, appeal[1], await sessionFor(env, req));
+    }
     if (url.pathname === "/bot" || url.pathname === "/bot/") return Response.redirect(env.DASHBOARD_URL!, 302);
     if (url.pathname === "/bot/dashboard" || url.pathname.startsWith("/bot/dashboard/")) return dashboard(env, req, url);
     if (req.method === "GET") {
@@ -104,6 +112,8 @@ export default {
       if (i.data!.custom_id?.startsWith("gw:")) return giveawayComponent(env, ctx, i);
       if (i.data!.custom_id === "rate:save") return rateSubmit(env, ctx, i);
       if (i.data!.custom_id === "cmds:show") return basicsReply();
+      if (i.data!.custom_id?.startsWith("notes:")) return noteButton(env, i);
+      if (i.data!.custom_id?.startsWith("appeal:")) return appealButton(env, i);
       if (i.data!.custom_id?.startsWith("ui:record:")) return recordButton(env, i);
       if (i.data!.custom_id === "remind:open") return remindForm();
       if (i.data!.custom_id === "remind:save") return remindSubmit(env, i);
@@ -128,6 +138,7 @@ export default {
     if (name === "jail") return jailCommand(env, ctx, i);
     if (name === "rate") return rateForm();
     if (name === "commands") return basicsReply();
+    if (NOTE_COMMANDS.includes(name)) return noteCommand(env, i);
     if (name === "remind") return remindForm();
     if (name === "reminders") return remindersCommand(env, i);
     if (name === "afk") return afkCommand(env, i);
