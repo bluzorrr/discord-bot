@@ -11,6 +11,7 @@ import type { Responder } from "./autoresponder.ts";
 import { channelPermissions } from "./access.ts";
 import { MULTIPLIERS } from "./xp.ts";
 import { LOG_GROUPS, LOG_EVENTS, type LogChannels } from "./logs.ts";
+import { RAID_ACTIONS, type RaidAction, type RaidConfig } from "./antiraid.ts";
 import { MAX_BLOCKS, type Area, type BlockKind } from "./blocks.ts";
 
 export interface Role { id: string; name: string; position: number; permissions: string; managed: boolean }
@@ -210,6 +211,70 @@ export async function logging(p: Panel): Promise<Response> {
 <section class="panel">${select("all", "Send every event to one channel", options(p.channels, null, "No, choose them one by one below", "# "))}</section>
 ${groups}<p class="save"><button>Save changes</button></p></form>
 <p>Deleted and edited messages can be logged if they were sent in the last 24 hours, after logging was turned on. Moderation actions have their own log, set on the Moderation page.</p>`);
+}
+
+// --- anti-raid
+
+const RAID_NEEDS: Record<RaidAction, [bigint, string] | null> = {
+  timeout: [PERM.MODERATE, "Timeout Members"], kick: [PERM.KICK, "Kick Members"], ban: [PERM.BAN, "Ban Members"], alert: null,
+};
+
+export async function antiraid(p: Panel): Promise<Response> {
+  const path = `${p.home}/antiraid`;
+  const bot = gateway(p.env);
+  const me = await api<{ roles: string[] }>(p.env, "GET", `/guilds/${p.guild}/members/${p.env.DISCORD_APPLICATION_ID}`);
+  const mine = p.roles.filter((r) => r.id === p.guild || me.roles.includes(r.id)).reduce((all, r) => all | BigInt(r.permissions), 0n);
+  const botCan = (bit: bigint) => (mine & (bit | (1n << 3n))) !== 0n;
+  const pingable = p.roles.filter((r) => r.id !== p.guild).sort((a, b) => b.position - a.position);
+
+  if (p.form) {
+    const number = (key: string) => Number(text(p.form!, key));
+    const within = (n: number, low: number, high: number) => Number.isInteger(n) && n >= low && n <= high;
+    const config: RaidConfig = {
+      enabled: p.form.has("enabled"), pause: p.form.has("pause"),
+      joins: number("joins"), seconds: number("seconds"), days: number("days"), minutes: number("minutes"),
+      action: text(p.form, "action") as RaidAction,
+      channel: p.channels.find((c) => c.id === text(p.form!, "channel"))?.id ?? null,
+      ping: pingable.find((r) => r.id === text(p.form!, "ping"))?.id ?? null,
+    };
+    if (!within(config.joins, 3, 50)) return problem(p, path, "Joins must be from 3 to 50.");
+    if (!within(config.seconds, 5, 120)) return problem(p, path, "Seconds must be from 5 to 120.");
+    if (!within(config.days, 0, 3650)) return problem(p, path, "Account age must be from 0 to 3650 days.");
+    if (!within(config.minutes, 5, 60)) return problem(p, path, "Raid mode must last 5 to 60 minutes.");
+    if (!Object.hasOwn(RAID_ACTIONS, config.action)) return problem(p, path, "Pick what happens to the accounts.");
+    if (config.enabled) {
+      const needs = RAID_NEEDS[config.action];
+      if (needs && !can(p, needs[0])) return problem(p, path, `You need <b>${needs[1]}</b> to choose that action.`);
+      if (needs && !botCan(needs[0])) return problem(p, path, `Give my role <b>${needs[1]}</b> first.`);
+      if (config.pause && !botCan(PERM.MANAGE_GUILD)) return problem(p, path, "Give my role <b>Manage Server</b> first, or untick pausing invites.");
+      if (config.action === "alert" && !config.channel) return problem(p, path, "Choose an alert channel, or you won't hear about raids.");
+      if (config.channel) {
+        const here = await channelPermissions(p.env, p.guild, config.channel, p.env.DISCORD_APPLICATION_ID, me.roles);
+        const needed = (1n << 10n) | PERM.SEND | (1n << 14n);
+        if (here === null || (!(here & (1n << 3n)) && (here & needed) !== needed)) return problem(p, path, "I need View Channel, Send Messages and Embed Links in the alert channel.");
+      }
+    }
+    await bot.setRaidConfig(p.guild, config);
+    return done(path);
+  }
+
+  const c: RaidConfig = await bot.raidConfig(p.guild);
+  const warning = (await bot.seesJoins()) ? "" :
+    `<section class="panel"><p><b>I can't see members joining</b>, so anti-raid can't work yet. The bot's owner has to switch on the Server Members intent.</p></section>`;
+  const actions = Object.entries(RAID_ACTIONS).map(([key, label]) => `<option value="${key}"${key === c.action ? " selected" : ""}>${label}</option>`).join("");
+  return show(p, "Anti-raid", `${warning}<form method="post" action="${path}">${hidden(p)}
+<section class="panel">${check("enabled", "Anti-raid is on", c.enabled)}</section>
+<h2>What counts as a raid</h2><section class="panel fields">
+${input("joins", "This many joins (3-50)", c.joins, `inputmode="numeric"`)}${input("seconds", "Within this many seconds (5-120)", c.seconds, `inputmode="numeric"`)}
+${input("days", "Only count accounts newer than this many days (0 = all)", c.days, `inputmode="numeric"`)}</section>
+<h2>What happens</h2><section class="panel fields">
+${select("action", "To the accounts that joined", actions)}
+${input("minutes", "Raid mode lasts this many minutes after the last join (5-60)", c.minutes, `inputmode="numeric"`)}
+${check("pause", "Pause server invites during a raid", c.pause)}
+${select("channel", "Alert channel", options(p.channels, c.channel, "No alerts", "# "))}
+${select("ping", "Role to ping", options(pingable, c.ping, "Nobody", "@"))}</section>
+<p class="save"><button>Save changes</button></p></form>
+<p>While raid mode is on, newcomers get no join roles and no welcome message, unless you chose to only alert. Bots aren't counted.</p>`);
 }
 
 // --- applications

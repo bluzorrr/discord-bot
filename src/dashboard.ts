@@ -139,7 +139,7 @@ type Channel = panels.Channel;
 const PAGES: Record<string, string> = { leveling: "Leveling", moderation: "Moderation", welcome: "Welcome messages", boost: "Boost messages" };
 /** Pages that manage lists of things have their own code. */
 const PANELS: Record<string, (p: panels.Panel) => Promise<Response>> = {
-  giveaways: panels.giveaways, roles: panels.roles, autoresponder: panels.autoresponder, honeypot: panels.honeypot, look: panels.appearance, applications: panels.applications, logging: panels.logging,
+  giveaways: panels.giveaways, roles: panels.roles, autoresponder: panels.autoresponder, honeypot: panels.honeypot, look: panels.appearance, applications: panels.applications, logging: panels.logging, antiraid: panels.antiraid,
 };
 const GREETINGS: Record<string, string> = { welcome: "greet", boost: "boost" };
 /** Cards whose switch turns a group of commands on or off. */
@@ -205,8 +205,8 @@ async function server(env: Env, session: Session, guild: string, section: string
 /** The first thing shown for a server: every module, with its switch. */
 async function modules(env: Env, session: Session, guild: string, info: Guild): Promise<Response> {
   const home = `${BASE}/server/${guild}`;
-  const [level, off, greet, boost] = await Promise.all([
-    gateway(env).levelSettings(guild), offModules(env, guild), greetingRow(env, guild, "greet"), greetingRow(env, guild, "boost"),
+  const [level, off, greet, boost, raid] = await Promise.all([
+    gateway(env).levelSettings(guild), offModules(env, guild), greetingRow(env, guild, "greet"), greetingRow(env, guild, "boost"), gateway(env).raidConfig(guild),
   ]);
   const card = (key: string, title: string, about: string, on: boolean | null, manage: boolean) => {
     const power = on === null ? "" : `<form method="post" action="${home}/toggle"><input type="hidden" name="csrf" value="${session.csrf}"><input type="hidden" name="module" value="${key}"><input type="hidden" name="state" value="${on ? "off" : "on"}"><button class="switch" role="switch" aria-checked="${on}" aria-label="Turn ${title} ${on ? "off" : "on"}"></button></form>`;
@@ -217,6 +217,7 @@ async function modules(env: Env, session: Session, guild: string, info: Guild): 
 <div class="grid">
 ${card("leveling", "Leveling", "XP, ranks and level-up messages.", !!level.enabled, true)}
 ${card("moderation", "Moderation", "Bans, warnings, jail and the mod log.", !off.has("Moderation"), true)}
+${card("antiraid", "Anti-raid", "Spots join floods and stops them.", raid.enabled, true)}
 ${card("logging", "Logging", "Deleted messages, role and channel changes, voice and honeypot logs.", null, true)}
 ${card("welcome", "Welcome", "Greets members when they join.", !!greet?.channel_id, true)}
 ${card("boost", "Boost messages", "Thanks members who boost.", !!boost?.channel_id, true)}
@@ -240,6 +241,10 @@ async function toggle(env: Env, guild: string, home: string, form: FormData): Pr
     // The live connection keeps these lists in memory.
     if (key === "honeypot") await gateway(env).trapsChanged();
     if (key === "autoresponder") await gateway(env).watchChanged();
+  } else if (key === "antiraid") {
+    // Turning it on goes through its page, where permissions are checked.
+    if (on) return go(`${home}/antiraid`, [], 303);
+    await gateway(env).setRaidConfig(guild, { ...(await gateway(env).raidConfig(guild)), enabled: false });
   } else if (GREETINGS[key]) {
     // These are on when they have a channel, so turning one on means choosing it.
     if (on) return go(`${home}/${key}`, [], 303);

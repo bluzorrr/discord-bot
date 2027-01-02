@@ -847,6 +847,42 @@ assert.deepEqual(await bot.logChannels(G1), { message_delete: "555", voice_join:
 assert.match(await tab("logging"), /Server Settings|Message delete/);
 assert.equal(await saveTab("logging", "all=555"), 303);
 assert.equal(Object.keys(await bot.logChannels(G1)).length, 14);
+// anti-raid: off until saved on the dashboard
+assert.match(grid, /Anti-raid/);
+assert.equal((await bot.raidConfig(G1)).enabled, false);
+const raidForm = (extra: string) => `joins=3&seconds=10&days=0&minutes=5&pause=on&channel=555&ping=800000000000000001&${extra}`;
+assert.equal(await saveTab("antiraid", raidForm("action=nuke&enabled=on")), 400);
+assert.equal(await saveTab("antiraid", "joins=1&seconds=10&days=0&minutes=5&action=kick"), 400);
+assert.equal(await saveTab("antiraid", raidForm("action=kick&enabled=on")), 400); // they lack Kick Members
+assert.equal(await saveTab("antiraid", raidForm("action=ban&enabled=on")), 303);
+assert.match(await tab("antiraid"), /Anti-raid is on[\s\S]*value="ban" selected/);
+{
+  const { watchJoin, runRaids, setRaidConfig } = await import("../src/antiraid.ts");
+  const t0 = Date.now();
+  assert.deepEqual(watchJoin(storage.sql, "other", "1000000000000000001", t0), { hold: false, work: false }); // off by default
+  assert.equal(watchJoin(storage.sql, G1, "1000000000000000001", t0).hold, false);
+  assert.equal(watchJoin(storage.sql, G1, "1000000000000000002", t0 + 11_000).hold, false);
+  assert.equal(watchJoin(storage.sql, G1, "1000000000000000003", t0 + 12_000).hold, false); // the first fell outside the window
+  assert.deepEqual(watchJoin(storage.sql, G1, "1000000000000000004", t0 + 13_000), { hold: true, work: true });
+  assert.equal(watchJoin(storage.sql, G1, "1000000000000000005", t0 + 60_000).hold, true);
+  const before = calls.length, said = sentOut.length;
+  const next = await runRaids(env, storage.sql);
+  assert.ok(next !== null && next > Date.now());
+  assert.equal(calls.slice(before).filter((c) => c.startsWith(`PUT /guilds/${G1}/bans/`)).length, 4);
+  assert.ok(calls.slice(before).includes(`PUT /guilds/${G1}/incident-actions`));
+  const warned = sentOut.slice(said).find((m) => m.path === "/channels/555/messages")!.payload;
+  assert.equal(warned.content, "<@&800000000000000001>");
+  assert.match(warned.embeds[0].description, /Possible raid[\s\S]*Ban them/);
+  storage.sql.exec("UPDATE raids SET until = ?", Date.now() - 1);
+  const later = sentOut.length;
+  assert.equal(await runRaids(env, storage.sql), null);
+  assert.match(JSON.stringify(sentOut.slice(later)), /Raid mode is over[\s\S]*4 accounts/);
+  // old accounts don't count when an age limit is set
+  setRaidConfig(storage.sql, G1, { ...(await bot.raidConfig(G1)), days: 30 });
+  for (const n of [1, 2, 3, 4]) assert.equal(watchJoin(storage.sql, G1, `10000000000000000${n}`, t0).hold, false);
+}
+assert.equal((await dash(`${settingsPath}/toggle`, { cookie: session, body: `csrf=${csrf}&module=antiraid&state=off` })).status, 303);
+assert.equal((await bot.raidConfig(G1)).enabled, false);
 dashRoles.length = 0; // lost the role
 assert.equal(await saveTab("leveling", "leveling=on"), 403);
 assert.equal((await dash("/bot/dashboard/server/900000000000000002", { cookie: session })).status, 403);

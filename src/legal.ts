@@ -18,6 +18,7 @@ ${section("What is stored", `<p>Data is stored with Discord IDs for the member, 
   "<b>Roblox verification:</b> your Roblox user ID and username. Your display name is used for your nickname. The bot never sees your Roblox password, and the sign-in token is not stored.",
   "<b>Reminders:</b> the name you give it, when it is due and the channel you set it in, until 24 hours after it is sent.",
   "<b>AFK:</b> your reason and when you left, plus messages people leave for you (with their ID, username and server), until you send a message again.",
+  "<b>Anti-raid:</b> where a server switches it on, the IDs and join times of newcomers for a few minutes, to spot floods of joins.",
   "<b>Ratings:</b> the score and feedback you send with <b>/rate</b>. These also go to the bot's owner.",
   "<b>Dashboard:</b> if you sign in with Discord, your ID, username and the names, icons and IDs of the servers you can manage.",
 )}`)}
