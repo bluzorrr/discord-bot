@@ -215,5 +215,24 @@ export const catalog: Command[] = [
 
 // No default_member_permissions: Discord would hide commands from the owner. The bot checks permissions itself.
 // Help exists only as b!help.
+// Who sees each staff command in Discord's "/" list: only members with these permissions (administrators always do).
+// This only hides them; every command still checks for itself. Server owners can change it under Integrations.
+const bit = (n: number) => 1n << BigInt(n);
+const [KICK, BAN, ADMIN, CHANNELS, SERVER, MESSAGES, NICKNAMES, ROLES, MODERATE] = [1, 2, 3, 4, 5, 13, 27, 28, 40].map(bit);
+const STAFF: [bigint, string[]][] = [
+  [BAN, ["ban", "unban"]],
+  [KICK, ["kick"]],
+  [MODERATE, ["timeout", "untimeout", "warn", "warnings", "clearwarnings", "modstats", "revert-case", "view", "history", "jail"]],
+  [MESSAGES, ["purge", "snipe", "embed", "send", "variables"]],
+  [CHANNELS, ["slowmode", "lock", "unlock"]],
+  [NICKNAMES, ["setnick"]],
+  [ROLES, ["createrole", "deleterole", "addrole", "delrole", "moverole", "roleall", "rolebots"]],
+  [SERVER, ["modlog", "warnexpiry", "automod", "levels", "verifysetup", "application", "autoresponder", "starboard", "set", "disable", "test", "reset", "blacklist"]],
+  [SERVER | BAN, ["honeypot"]], // both are needed
+  [ADMIN, ["xp"]],
+];
+const visibleTo = new Map(STAFF.flatMap(([needed, names]) => names.map((name) => [name, String(needed)])));
+
+// /gw stays visible because giveaway host roles may be ordinary members, and /levelrole because anyone can list.
 export const commands = catalog.filter((c) => c.name !== "help")
-  .map((c) => ({ name: c.name, description: c.description.slice(0, 100), options: c.options, contexts: [0] }));
+  .map((c) => ({ name: c.name, description: c.description.slice(0, 100), options: c.options, contexts: [0], default_member_permissions: visibleTo.get(c.name) }));

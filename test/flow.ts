@@ -1008,6 +1008,11 @@ assert.equal(said("sleepy", { content: "b!unafk" }), false);
 const woke = await interact(2, { name: "unafk" }, { user: "sleepy" });
 assert.equal(woke.data.content, "<@sleepy> You are no longer AFK. Welcome back!");
 assert.equal(woke.data.embeds, undefined);
+// only these show up for members without permissions
+const { commands: registered } = await import("../src/commands.ts");
+assert.deepEqual(registered.filter((c) => !c.default_member_permissions).map((c) => c.name).sort(), [
+  "afk", "commands", "gif", "gw", "imagelink", "leaderboard", "levelrole", "membercount", "rank", "rate", "remind", "reminders", "serverinfo", "unafk", "unverify", "verify",
+]);
 writeFileSync("/tmp/rank.png", await bot.drawRank({ name: "bluzor.", avatar: "https://cdn.discordapp.com/a.png", level: 3, into: 173, need: 375, place: 7 }));
 console.log("All checks passed");
 process.exit(0);
