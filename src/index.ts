@@ -16,6 +16,7 @@ import { rateForm, rateSubmit } from "./rate.ts";
 import { helpPage } from "./helppage.ts";
 import { basicsReply } from "./basics.ts";
 import { noteCommand, noteButton, NOTE_COMMANDS } from "./notes.ts";
+import { lockdownCommand } from "./lockdown.ts";
 import { appealPage, appealButton, appealLink } from "./appeals.ts";
 import { afkCommand, unafkCommand, noteForm, noteSubmit } from "./afk.ts";
 import { remindForm, remindSubmit, remindersCommand, remindersButton } from "./remind.ts";
@@ -139,6 +140,7 @@ export default {
     if (name === "rate") return rateForm();
     if (name === "commands") return basicsReply();
     if (NOTE_COMMANDS.includes(name)) return noteCommand(env, i);
+    if (name === "lockdown") return lockdownCommand(env, ctx, i);
     if (name === "remind") return remindForm();
     if (name === "reminders") return remindersCommand(env, i);
     if (name === "afk") return afkCommand(env, i);

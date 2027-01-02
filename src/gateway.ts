@@ -17,6 +17,7 @@ import * as afk from "./afk.ts";
 import * as rm from "./remind.ts";
 import * as ar from "./antiraid.ts";
 import * as st from "./sticky.ts";
+import * as ld from "./lockdown.ts";
 import { levelUpCard, leaderboardCard, rankCard, type Entry, type Rank } from "./card.ts";
 
 const GATEWAY_URL = "https://gateway.discord.gg";
@@ -61,6 +62,7 @@ export class Gateway extends DurableObject<Env> {
     rm.createReminderTables(this.ctx.storage.sql);
     ar.createRaidTables(this.ctx.storage.sql);
     st.createStickyTables(this.ctx.storage.sql);
+    ld.createLockdownTables(this.ctx.storage.sql);
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS replies (id INTEGER PRIMARY KEY AUTOINCREMENT, job TEXT, at INTEGER)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS starring (message_id TEXT PRIMARY KEY, job TEXT)");
     this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS hiding (id INTEGER PRIMARY KEY AUTOINCREMENT, guild_id TEXT, role_id TEXT, channel_id TEXT)");
@@ -99,6 +101,7 @@ export class Gateway extends DurableObject<Env> {
     await this.runReplies();
     await this.runStars();
     await this.runHiding();
+    if (await ld.runLockdowns(this.env, this.ctx.storage.sql)) await this.wakeBy(Date.now() + 3000);
     if (await afk.runNotices(this.env, this.ctx.storage.sql)) await this.wakeBy(Date.now() + 2000);
     const reminder = await rm.runReminders(this.env, this.ctx.storage.sql);
     if (reminder !== null) await this.wakeBy(reminder);
@@ -148,6 +151,18 @@ export class Gateway extends DurableObject<Env> {
 
   reminders(user: string) { return rm.listReminders(this.ctx.storage.sql, user); }
   unremind(user: string, id: number) { rm.removeReminder(this.ctx.storage.sql, user, id); }
+
+  // Used by /lockdown.
+  async lockdownStart(guild: string, report: string, list: ld.Target[]) {
+    const result = ld.startLockdown(this.ctx.storage.sql, guild, report, list);
+    if (result === "ok") await this.wakeBy(Date.now());
+    return result;
+  }
+  async lockdownEnd(guild: string, report: string) {
+    const result = ld.endLockdown(this.ctx.storage.sql, guild, report);
+    if (result === "ok") await this.wakeBy(Date.now());
+    return result;
+  }
 
   // Used by the dashboard.
   stickyRoles(guild: string) { return st.rolesOn(this.ctx.storage.sql, guild); }

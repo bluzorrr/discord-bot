@@ -42,6 +42,10 @@ export const catalog: Command[] = [
   cmd("Moderation", "revert-case", "Undoes a moderation case and deletes it.", "02d4f3d5", [{ type: 3, name: "case_id", description: "Case ID", required: true, max_length: 12 }]),
   cmd("Moderation", "note", "Saves a private staff note about a member.", "@User Asked about rules twice", [user(), { type: 3, name: "text", description: "The note", required: true, max_length: 500 }]),
   cmd("Moderation", "notes", "Shows the staff notes about a member.", "@User", [user()]),
+  cmd("Moderation", "lockdown", "Locks or unlocks every public channel (administrators).", "start", [
+    sub("start", "Stop members talking everywhere", [{ type: 8, name: "role", description: "Your member role, if channels are only open to it" }, reason]),
+    sub("end", "Put channels back how they were"),
+  ]),
   cmd("Moderation", "view", "Looks things up, such as a moderation case.", "case 02d4f3d5", [sub("case", "Show what a moderation case was", [{ type: 3, name: "case_id", description: "Case ID", required: true, max_length: 12 }])]),
   cmd("Moderation", "modlog", "Chooses where moderation actions are logged.", "#mod-log", [textChannel(true)]),
   cmd("Moderation", "warnexpiry", "Sets how many days warnings last. 0 means forever.", "30", [int("days", "Days (0 = never expire)", 0, 365)]),
@@ -233,7 +237,7 @@ const STAFF: [bigint, string[]][] = [
   [ROLES, ["createrole", "deleterole", "addrole", "delrole", "moverole", "roleall", "rolebots"]],
   [SERVER, ["modlog", "warnexpiry", "automod", "levels", "verifysetup", "application", "autoresponder", "starboard", "set", "disable", "test", "reset", "blacklist"]],
   [SERVER | BAN, ["honeypot"]], // both are needed
-  [ADMIN, ["xp"]],
+  [ADMIN, ["xp", "lockdown"]],
 ];
 const visibleTo = new Map(STAFF.flatMap(([needed, names]) => names.map((name) => [name, String(needed)])));
 

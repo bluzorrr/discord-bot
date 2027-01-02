@@ -23,6 +23,7 @@ ${section("What is stored", `<p>Data is stored with Discord IDs for the member, 
   "<b>Sticky roles:</b> where a server switches it on, which roles each member has, so they can be given back.",
   "<b>Sticky messages:</b> the text a server set.",
   "<b>Ban appeals:</b> your Discord ID, your answers, the decision and who made it. Your answers and username are posted to the server's staff.",
+  "<b>Lockdowns:</b> the channel permissions as they were, until the lockdown ends.",
   "<b>Ratings:</b> the score and feedback you send with <b>/rate</b>. These also go to the bot's owner.",
   "<b>Dashboard:</b> if you sign in with Discord, your ID, username and the names, icons and IDs of the servers you can manage.",
 )}`)}

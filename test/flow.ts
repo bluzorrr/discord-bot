@@ -1099,6 +1099,33 @@ assert.match(text(record), /Active warnings: \*\*0/);
   assert.match(JSON.stringify(sentOut.slice(before)), /Account created/);
 }
 
+// lockdown
+{
+  const ld = await import("../src/lockdown.ts");
+  const all = String((1n << 10n) | (1n << 11n));
+  const channels = [
+    { id: "open", type: 0 }, { id: "hidden", type: 0, permission_overwrites: [{ id: "g", allow: "0", deny: String(1n << 10n) }] },
+    { id: "gated", type: 0, permission_overwrites: [{ id: "g", allow: "0", deny: String(1n << 10n) }, { id: "member", allow: all, deny: "0" }] },
+    { id: "category", type: 4 },
+  ];
+  const roles = [{ id: "g", permissions: all }, { id: "member", permissions: "0" }];
+  assert.deepEqual(ld.targets("g", channels, roles).map((t) => t.channel), ["open"]);
+  assert.deepEqual(ld.targets("g", channels, roles, "member").map((t) => `${t.channel}:${t.role}`), ["open:g", "open:member", "gated:member"]);
+  assert.match(text(await interact(2, { name: "lockdown", options: [{ name: "end", type: 1, options: [] }] }, { permissions: "16" })), /Only administrators/);
+  const list = ld.targets("g", channels, roles);
+  assert.equal(ld.startLockdown(storage.sql, "g", "report", list), "ok");
+  assert.equal(ld.startLockdown(storage.sql, "g", "report", list), "already");
+  let from = sentOut.length;
+  assert.equal(await ld.runLockdowns(env, storage.sql), false);
+  const locked = sentOut.slice(from).find((m) => m.path === "/channels/open/permissions/g")!.payload;
+  assert.equal(BigInt(locked.deny) & (1n << 11n), 1n << 11n);
+  assert.equal(ld.endLockdown(storage.sql, "g", "report"), "ok");
+  from = sentOut.length;
+  await ld.runLockdowns(env, storage.sql);
+  assert.match(JSON.stringify(sentOut.slice(from)), /Lockdown ended/);
+  assert.equal(ld.endLockdown(storage.sql, "g", "report"), "none");
+}
+
 // reminders
 const { parseWait, runReminders } = await import("../src/remind.ts");
 assert.deepEqual(["10m", "in 2 hours and 30 minutes", "1 week", "30s", "soon", "2y"].map(parseWait), [600, 9000, 604800, null, null, null]);
